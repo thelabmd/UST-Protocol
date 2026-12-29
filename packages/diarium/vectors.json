@@ -1,0 +1,208 @@
+{
+  "profile": "diarium-0.3",
+  "policySamples": {
+    "author.model": "Model A",
+    "author.role": "reviewer",
+    "author.name": "River",
+    "references.issues": ["example/demo#18"],
+    "references.trackers": ["DEMO-7"],
+    "references.commits": ["abc1234"],
+    "references.changelog": ["CHANGELOG.md#v2"],
+    "references.documents": ["docs/decision.md"],
+    "context.project": "demo",
+    "context.version": "2.0",
+    "context.revision": "abc1234",
+    "context.data": { "phase": "review" },
+    "partitions.review": { "result": "repeat" }
+  },
+  "policyCases": [
+    { "mode": "optional", "present": false, "accept": true },
+    { "mode": "optional", "present": true, "accept": true },
+    { "mode": "required", "present": false, "accept": false },
+    { "mode": "required", "present": true, "accept": true },
+    { "mode": "disabled", "present": false, "accept": true },
+    { "mode": "disabled", "present": true, "accept": false }
+  ],
+  "cursorCase": {
+    "rule": "S4",
+    "input": {
+      "cursor": "2024-01-02T03:04:05Z",
+      "events": [
+        { "id": "DEMO-9", "closed_at": "2024-01-02T04:04:04+01:00" },
+        { "id": "DEMO-10", "closed_at": "2024-01-02T03:04:05.000000001Z" },
+        { "id": "DEMO-11", "closed_at": "2024-01-02T00:04:06-03:00" },
+        { "id": "DEMO-12", "closed_at": "2024-01-02T04:04:05.000+01:00" }
+      ]
+    },
+    "expected": {
+      "pending": ["DEMO-10", "DEMO-11"],
+      "cursor": "2024-01-02T00:04:06-03:00",
+      "replay": 0
+    }
+  },
+  "vectors": [
+    {
+      "id": "minimal",
+      "rule": "S6",
+      "input": { "ref": "DEMO-1", "rules": "Record an observation.", "body": "  A first note.\n" },
+      "expected": {
+        "data": {
+          "entry": { "kind": "captured", "value": { "text": "A first note.", "task": { "ref": "DEMO-1", "source": "tracker-local" } } }
+        }
+      }
+    },
+    {
+      "id": "at-limit",
+      "rule": "S1",
+      "input": { "ref": "DEMO-2", "rules": "cap: 3", "body": " a😀\n", "flags": ["--role", "reviewer"] },
+      "expected": {
+        "data": {
+          "entry": { "kind": "captured", "value": { "text": "a😀", "task": { "ref": "DEMO-2", "source": "tracker-local" } } },
+          "author": { "kind": "captured", "value": { "role": "reviewer" } }
+        }
+      }
+    },
+    {
+      "id": "past-limit",
+      "rule": "S1",
+      "input": {
+        "ref": "DEMO-3", "rules": "cap: 3", "body": "a😀b",
+        "pending": { "ref": "DEMO-3", "at": "2024-01-01T10:00:00Z" }
+      },
+      "expected": { "reject": "the cap declared in diarium/rules.md is 3" }
+    },
+    {
+      "id": "blank-rules",
+      "rule": "S1",
+      "input": { "ref": "DEMO-4", "rules": " \n\t", "body": "Await instructions." },
+      "expected": { "reject": "Write your project rules" }
+    },
+    {
+      "id": "required-missing",
+      "rule": "S2",
+      "input": { "ref": "DEMO-5", "rules": "Record a role.", "body": "Checked.", "fields": { "author.role": "required" } },
+      "expected": { "reject": "author.role is required" }
+    },
+    {
+      "id": "disabled-present",
+      "rule": "S2",
+      "input": {
+        "ref": "DEMO-6", "rules": "Use public fields.", "body": "Checked.",
+        "fields": { "*": "disabled", "author.role": "optional" },
+        "meta": { "author": { "role": "reviewer" }, "context": { "project": "demo" } }
+      },
+      "expected": { "reject": "context.project is disabled" }
+    },
+    {
+      "id": "field-twice",
+      "rule": "S2",
+      "input": {
+        "ref": "DEMO-7", "rules": "Record a role.", "body": "Checked.",
+        "flags": ["--role", "reviewer"], "meta": { "author": { "role": "reviewer" } }
+      },
+      "expected": { "reject": "Supply author.role once" }
+    },
+    {
+      "id": "portable-review",
+      "rule": "S3",
+      "input": {
+        "ref": "DEMO-8", "rules": "Record one observation.\ncap: 4", "body": "Read",
+        "fields": { "author.model": "required", "author.role": "required", "partitions.review": "required" },
+        "flags": ["--model", "Model A", "--agent-name", "River"],
+        "meta": {
+          "author": { "role": "reviewer" },
+          "references": {
+            "issues": ["example/demo#18"], "trackers": ["DEMO-7"], "commits": ["abc1234"],
+            "changelog": ["CHANGELOG.md#v2"], "documents": ["docs/decision.md"]
+          },
+          "context": { "project": "demo", "version": "2.0", "revision": "abc1234", "data": { "phase": "review" } },
+          "partitions": { "review": { "verdict": "repeat", "notes": ["first", "second"] }, "bench": { "samples": "12" } }
+        }
+      },
+      "expected": {
+        "data": {
+          "entry": { "kind": "captured", "value": { "text": "Read", "task": { "ref": "DEMO-8", "source": "tracker-local" } } },
+          "author": { "kind": "captured", "value": { "model": "Model A", "role": "reviewer", "name": "River" } },
+          "references": {
+            "kind": "captured",
+            "value": {
+              "issues": ["example/demo#18"], "trackers": ["DEMO-7"], "commits": ["abc1234"],
+              "changelog": ["CHANGELOG.md#v2"], "documents": ["docs/decision.md"]
+            }
+          },
+          "context": { "kind": "captured", "value": { "project": "demo", "version": "2.0", "revision": "abc1234", "data": { "phase": "review" } } },
+          "review": { "kind": "captured", "value": { "verdict": "repeat", "notes": ["first", "second"] } },
+          "bench": { "kind": "captured", "value": { "samples": "12" } }
+        }
+      }
+    },
+    {
+      "id": "next-author",
+      "rule": "S5",
+      "input": {
+        "ref": "DEMO-9", "rules": "Keep the outcome.", "body": "No new result.",
+        "flags": ["--model", "Model B", "--role", "developer", "--nothing-learned"]
+      },
+      "expected": {
+        "data": {
+          "entry": { "kind": "captured", "value": { "text": "No new result.", "task": { "ref": "DEMO-9", "source": "tracker-local" }, "learned": "none" } },
+          "author": { "kind": "captured", "value": { "model": "Model B", "role": "developer" } }
+        },
+        "sameSignerAs": "portable-review"
+      }
+    },
+    {
+      "id": "reserved-entry",
+      "rule": "S3",
+      "input": {
+        "ref": "DEMO-10", "rules": "Preserve the task.", "body": "Original.",
+        "meta": { "partitions": { "entry": { "text": "Replacement." } } }
+      },
+      "expected": { "reject": "Invalid or reserved custom partition name" }
+    },
+    {
+      "id": "manual-report",
+      "rule": "S4",
+      "input": {
+        "ref": "DEMO-11", "rules": "Report a change.", "body": "Reported.",
+        "pending": { "ref": "DEMO-11", "at": "2024-01-02T03:04:05Z" }
+      },
+      "expected": {
+        "data": {
+          "entry": { "kind": "captured", "value": { "text": "Reported.", "task": { "ref": "DEMO-11", "source": "tracker-local", "reported_at": "2024-01-02T03:04:05Z" } } }
+        }
+      }
+    },
+    {
+      "id": "tracker-observation",
+      "rule": "S4",
+      "input": {
+        "ref": "DEMO-12", "rules": "Report a change.", "body": "Observed.",
+        "pending": { "ref": "DEMO-12", "at": "2024-01-02T03:04:05.321+03:00", "tracker": "bd" }
+      },
+      "expected": {
+        "data": {
+          "entry": { "kind": "captured", "value": { "text": "Observed.", "task": { "ref": "DEMO-12", "source": "tracker-local", "closed_via": "bd", "closed_at": "2024-01-02T03:04:05.321+03:00" } } }
+        }
+      }
+    },
+    {
+      "id": "wrong-task",
+      "rule": "S6",
+      "input": {
+        "ref": "DEMO-13", "rules": "Check the task.", "body": "Reported.",
+        "pending": { "ref": "DEMO-14", "at": "2024-01-02T03:04:05Z" }
+      },
+      "expected": { "reject": "Pending task does not match" }
+    },
+    {
+      "id": "invalid-time",
+      "rule": "S4",
+      "input": {
+        "ref": "DEMO-15", "rules": "Report a change.", "body": "Observed.",
+        "pending": { "ref": "DEMO-15", "at": "2024-02-31T03:04:05Z", "tracker": "github" }
+      },
+      "expected": { "reject": "Pending task has no valid timestamp" }
+    }
+  ]
+}

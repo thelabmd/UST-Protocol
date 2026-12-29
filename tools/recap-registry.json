@@ -900,6 +900,10 @@
     {
       "round": 282,
       "no_recap": "Round 282 updates the workspace lock for #188. The issue stays open for review. Its report and diary entry belong to the separate closure."
+    },
+    {
+      "round": 283,
+      "no_recap": "Round 283 implements Diarium and the UST project configuration for #187. The issue stays open for review. Its report and signed diary entry belong to the separate closure."
     }
   ]
 }

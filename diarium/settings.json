@@ -1,4 +1,9 @@
 {
   "sources": [],
-  "cursors": {}
+  "cursors": {},
+  "fields": {
+    "*": "disabled",
+    "author.model": "required",
+    "author.role": "required"
+  }
 }

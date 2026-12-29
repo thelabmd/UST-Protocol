@@ -2604,6 +2604,14 @@
         "excluded": "An npm audit depends on a live registry. Its outcome is time dependent and cannot be a fixed conformance answer for an independent UST implementation."
       },
       "test": "tools/dependency-audit-gate.mjs :: A clean npm ci uses the selected versions. The production audit runs with its existing threshold and its controls for a finding, an unavailable registry and an unreadable response."
+    },
+    {
+      "round": 283,
+      "math": "packages/diarium/MODEL.md :: M3. Disjoint partitions",
+      "spec": "packages/diarium/SPEC.md :: S3. Disjoint partitions",
+      "code": "packages/diarium/bin/entry.mjs :: additions",
+      "vector": "packages/diarium/vectors.json :: portable-review",
+      "test": "packages/diarium/test/profile.test.mjs :: Run the CLI against the fixed answers and check the mapping between model, application rules, code and every vector in both directions."
     }
   ],
   "first_accounted_round": 76,

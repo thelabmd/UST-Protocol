@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // diarium — a task closes, the agent writes what it learned, the entry is sealed as a UST and chained into diarium/.
 //
-// The crypto is not here: it is `ust-protocol`, and this tool calls five functions from it. What lives here is the
+// The protocol library owns signing and verification. Diarium owns the
 // DISCIPLINE the library cannot hold — prev taken from the head of the chain rather than the last filename, the entry
 // verified before it is stored, the cap enforced, one closure one entry, and a refusal to extend a broken store. Those
 // are exactly the invariants an agent re-deriving them each session gets wrong.
@@ -12,7 +12,8 @@
 import * as P from 'ust-protocol';
 import { createPrivateKey, createPublicKey, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, writeSync } from 'node:fs';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
+import { additions, attribution, readObject, readText, textLimit, writeOptions } from './entry.mjs';
 
 // STDOUT IS WRITTEN SYNCHRONOUSLY, EVERY COMMAND.
 //
@@ -36,30 +37,13 @@ const RULES = join(STORE, 'rules.md');
 const SETTINGS = join(STORE, 'settings.json');
 const ENV = join(CWD, '.env');
 
-// rules.md is PROSE and it is the agent's prompt — yours to rewrite, and the tool does not care how you word it.
-// Only `cap` is parsed and enforced; the rest it can ask for, which is honest as long as asking is not presented as
-// enforcement. settings.json is STRUCTURE, read by code: a typo there fails loudly instead of being ignored.
-const DEFAULT_RULES = `# Rules
-
-Yours to rewrite. The tool reads this file before every entry and enforces \`cap\`; the rest it can only ask for.
-
-cap: 560
-
-- Write what you UNDERSTOOD and what you LEARNED from the task that just closed. Not what you did — git already keeps that.
-- Write the failures too. A task that went wrong, a fix that did not hold, a call you got wrong. Never dress a loss up as a win.
-- One entry, one thing. If it does not fit the cap, cut it; do not split it.
-- No performed feelings. If it reads like marketing, delete it and write what actually happened.
-- Do NOT reconstruct. If you no longer hold the task, say so and stop — reading the issue and the diff to manufacture an
-  insight produces a summary, and git already keeps summaries better than you will. Read enough to RECOGNISE whether you
-  remember it; never enough to invent it.
-- "Nothing to learn" is a real entry. Absence of a result is a result. Write it plainly and pass --nothing-learned.
-- Nobody reviews this before it lands. The discipline is the trigger, not review: you do not choose when to write.
-`;
+const SETUP = 'Write your project rules in diarium/rules.md before sealing an entry. A cap is optional.';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
 const flag = (n, d) => { const i = args.indexOf('--' + n); return i > 0 && args[i + 1] ? args[i + 1] : d; };
 const die = (m) => { console.error('✗ ' + m); process.exit(1); };
+const checked = (fn) => { try { return fn(); } catch (e) { die(e.message); } };
 
 // First run detects the trackers this repo actually has rather than asking you to describe them.
 function detectSources() {
@@ -81,7 +65,9 @@ function ignored() {
 
 function ensure() {
   mkdirSync(PENDING, { recursive: true });
-  if (!existsSync(RULES)) writeFileSync(RULES, DEFAULT_RULES);
+  if (!existsSync(RULES)) writeFileSync(RULES, '', { flag: 'wx' });
+  const rules = checked(() => readText(RULES, 'diarium/rules.md'));
+  if (!rules.trim() && cmd !== 'write') console.log('  · ' + SETUP);
   if (!existsSync(SETTINGS)) {
     const sources = detectSources();
     writeFileSync(SETTINGS, JSON.stringify({ sources, cursors: {} }, null, 2) + '\n');
@@ -89,16 +75,30 @@ function ensure() {
   }
   key();
   if (!ignored()) console.log('  ! .env is NOT gitignored — add it now. The seed in there is the identity of this store;\n    anyone who has it can write entries as you, and every one of them will verify.');
+  return rules;
 }
-const cap = () => { const m = (existsSync(RULES) ? readFileSync(RULES, 'utf8') : DEFAULT_RULES).match(/^cap:\s*(\d+)/m); return m ? Number(m[1]) : 560; };
 const files = () => (existsSync(STORE) ? readdirSync(STORE).filter((f) => f.endsWith('.ust.json')).sort() : []);
-const load = (f) => JSON.parse(readFileSync(join(STORE, f), 'utf8'));
 
 // Order comes from the CHAIN, never from the filesystem: filenames are cosmetic and renaming every file must change
 // nothing. Deriving order from `prev` also sees forks and orphans, which a filename sort never can.
 function chain() {
-  const docs = files().map((f) => ({ f, d: load(f) }));
-  const problems = [];
+  const docs = [], problems = [];
+  // A damaged signature alone leaves the prev links intact. Check every file, including orphans.
+  for (const f of files()) {
+    const raw = readFileSync(join(STORE, f));
+    const v = P.verifyJson(raw, { context: 'data' });
+    if (v.result !== 'VALID:LIGHT') {
+      problems.push(`${f}: seal does NOT verify — ${v.error || v.result}`);
+      continue;
+    }
+    const d = JSON.parse(raw.toString('utf8'));
+    const entry = d.state.data.entry;
+    if (d.state.id.class !== 'observation' || entry?.kind !== 'captured' || typeof entry.value?.text !== 'string') {
+      problems.push(`${f}: verified UST document has no captured diary observation`);
+      continue;
+    }
+    docs.push({ f, d });
+  }
   if (!docs.length) return { ordered: [], problems };
   const hashOf = (x) => P.contentHash(x.d);
   const prevOf = (x) => x.d.state.provenance?.prev;
@@ -162,7 +162,9 @@ function resolveTask(ref) {
   if (!owner || !repo) return { ref, source: 'raw' };
   const qualified = `${owner}/${repo}#${num}`;
   try {
-    const j = JSON.parse(execSync(`gh api repos/${owner}/${repo}/issues/${num} --jq '{id:.id,node_id:.node_id}'`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    const j = JSON.parse(execFileSync('gh', ['api', `repos/${owner}/${repo}/issues/${num}`, '--jq', '{id:(.id | tostring),node_id:.node_id}'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    if (!/^[1-9]\d*$/.test(j.id) || typeof j.node_id !== 'string' || !j.node_id.trim()) throw new Error();
     return { ref: qualified, id: String(j.id), node_id: j.node_id, source: 'github' };
   } catch { return { ref: qualified, source: 'github-unresolved' }; }
 }
@@ -170,44 +172,79 @@ const field = (s) => String(s).replace(/_/g, '-').replace(/[^\w.-]/g, '-').repla
 const slug = (t) => { const m = /^(?:[\w.-]+\/)?([\w.-]+)#(\d+)$/.exec(t.ref); return m ? `${field(m[1])}_${field(m[2])}` : field(t.ref); };
 const pendingPath = (ref) => join(PENDING, String(ref).replace(/[^\w.-]/g, '_') + '.json');
 
+// Compare absolute instants. Date handles the zone, while the fractional digits stay
+// outside Date's millisecond rounding. The signed value retains its original spelling.
+function instant(at) {
+  const m = typeof at === 'string'
+    && /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\d(?:\.(\d+))?(?:Z|[+-]\d\d:\d\d)$/.exec(at);
+  if (!m) return;
+  const utc = new Date(at.replace(/\.\d+/, ''));
+  if (!Number.isFinite(utc.getTime()) || new Date(at.slice(0, 10)).toISOString().slice(0, 10) !== at.slice(0, 10)) return;
+  return utc.toISOString().slice(0, 19) + '.' + (m[1] ?? '').replace(/0+$/, '');
+}
+
+// Two references can have the same filename. Never discharge or skip another task on that basis.
+function pendingTask(ref) {
+  const path = pendingPath(ref);
+  if (!existsSync(path)) return;
+  const pending = checked(() => readObject(path, 'pending task'));
+  if (pending.ref !== ref) die('Pending task does not match the reference.');
+  if (!instant(pending.at)) die('Pending task has no valid timestamp.');
+  return pending;
+}
+
 // ── scan ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Every source answers ONE question — what closed after this cursor — so a new tracker is an adapter, not an
 // integration. Polling is what makes the trigger real: measured on a live day, it caught every closure while a
 // commit-keyword hook caught none, because the closures went through `gh issue close` and the commits said "Refs #90".
 if (cmd === 'scan') {
   ensure();
-  let cfg; try { cfg = JSON.parse(readFileSync(SETTINGS, 'utf8')); } catch (e) { die(`settings.json does not parse — a typo there fails loudly on purpose: ${e.message}`); }
+  const cfg = checked(() => readObject(SETTINGS, 'settings.json'));
   cfg.cursors = cfg.cursors || {};
   let found = 0;
   for (const s of (cfg.sources || []).filter((x) => x.enabled !== false)) {
     const id = `${s.type}:${s.repo || s.cwd || '.'}`;
     const cold = !cfg.cursors[id];
     const since = cfg.cursors[id] || '1970-01-01T00:00:00Z';
+    const cursor = instant(since);
+    if (!cursor) die('Invalid tracker cursor in diarium/settings.json.');
+    const baseline = new Date().toISOString();
     let rows = [];
     try {
       if (s.type === 'github') {
-        rows = JSON.parse(execSync(`gh issue list -R ${s.repo} --state closed --limit 100 --json number,closedAt,title`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
-          .filter((x) => x.closedAt > since).map((x) => ({ ref: `${s.repo}#${x.number}`, at: x.closedAt, title: x.title }));
+        rows = JSON.parse(execFileSync('gh', ['issue', 'list', '-R', s.repo, '--state', 'closed', '--limit', '100', '--json', 'number,closedAt,title'],
+          { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+          .map((x) => ({ ref: `${s.repo}#${x.number}`, at: x.closedAt, title: x.title }));
       } else if (s.type === 'bd') {
-        rows = JSON.parse(execSync('bd list --status=closed --limit 400 --json', { cwd: join(CWD, s.cwd || '.'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
-          .filter((x) => (x.closed_at || '') > since).map((x) => ({ ref: x.id, at: x.closed_at, title: x.title }));
+        rows = JSON.parse(execFileSync('bd', ['list', '--status=closed', '--limit', '400', '--json'],
+          { cwd: join(CWD, s.cwd || '.'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+          .map((x) => ({ ref: x.id, at: x.closed_at, title: x.title }));
       } else { console.log(`  ? ${id}: unknown source type — skipped, never guessed`); continue; }
-    } catch (e) {
-      // The CAUSE lives in stderr; e.message only repeats the command back, which is the least informative line there is.
-      const why = (String(e.stderr || '').split('\n').filter(Boolean)[0] || String(e.message).split('\n')[1] || 'no output').trim();
-      console.log(`  ! ${id}: unreachable — cursor untouched, so nothing is skipped quietly\n      ${why.slice(0, 120)}`); continue;
+    } catch {
+      console.log(`  ! ${id}: unreachable — cursor untouched. Check the tracker configuration and CLI access.`); continue;
     }
 
+    for (const row of rows) row.when = instant(row.at);
+    if (rows.some((r) => !r.when || typeof r.ref !== 'string' || !r.ref.trim())) {
+      console.log(`  ! ${id}: incomplete tracker event — cursor untouched.`);
+      continue;
+    }
+    rows = rows.filter((r) => r.when > cursor).sort((a, b) => a.when < b.when ? -1 : a.when > b.when ? 1 : 0);
     // A cold start sets a BASELINE, not a backlog. Asking an agent to write dozens of entries about work it does not
     // remember manufactures recollection, and a corpus of invented memories is worse than an empty one.
     if (cold) {
-      cfg.cursors[id] = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+      cfg.cursors[id] = baseline;
       console.log(`  ${id}: BASELINE set — ${rows.length} historical closure(s) skipped (a memory you did not live is an invention, not a memory)`);
       continue;
     }
-    for (const r of rows.sort((a, b) => a.at.localeCompare(b.at))) {
-      if (!existsSync(pendingPath(r.ref))) { writeFileSync(pendingPath(r.ref), JSON.stringify({ ref: r.ref, kind: 'done', title: r.title || '', at: r.at }, null, 2) + '\n'); found++; }
-      if (r.at > (cfg.cursors[id] || '')) cfg.cursors[id] = r.at;
+    for (const r of rows) {
+      if (!pendingTask(r.ref)) {
+        writeFileSync(pendingPath(r.ref), JSON.stringify({
+          ref: r.ref, kind: 'done', title: r.title || '', at: r.at, tracker: s.type,
+        }, null, 2) + '\n');
+        found++;
+      }
+      cfg.cursors[id] = r.at;
     }
     console.log(`  ${id}: ${rows.length} closure(s) since ${since.slice(0, 16)}`);
   }
@@ -219,7 +256,7 @@ if (cmd === 'scan') {
 if (cmd === 'closed') {
   const ref = args[1]; if (!ref) die('usage: diarium closed <ref> [--kind done|cancelled] [--title "..."]');
   ensure();
-  if (existsSync(pendingPath(ref))) { console.log(`· ${ref} already owes an entry`); process.exit(0); }
+  if (pendingTask(ref)) { console.log(`· ${ref} already owes an entry`); process.exit(0); }
   writeFileSync(pendingPath(ref), JSON.stringify({ ref, kind: flag('kind', 'done'), title: flag('title', ''), at: new Date().toISOString() }, null, 2) + '\n');
   console.log(`· ${ref} closed — an entry is owed:  diarium write ${ref} <file>`);
   process.exit(0);
@@ -227,9 +264,10 @@ if (cmd === 'closed') {
 
 // ── status: the gate. A closure without an entry is the thing this catches, so it exits non-zero while any is owed.
 if (cmd === 'status') {
-  ensure();
+  const rules = ensure();
+  const limit = checked(() => textLimit(rules));
   const owed = readdirSync(PENDING).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(PENDING, f), 'utf8')));
-  console.log(`  store: ${files().length} entries  ·  cap ${cap()}  ·  diarium/`);
+  console.log(`  store: ${files().length} entries  ·  cap ${Number.isFinite(limit) ? limit : 'none'}  ·  diarium/`);
   if (!owed.length) { console.log('  ✓ no closure is waiting for an entry'); process.exit(0); }
   console.log(`  ✗ ${owed.length} closure(s) owe an entry:`);
   for (const o of owed.sort((a, b) => a.at.localeCompare(b.at))) console.log(`    ${String(o.ref).padEnd(16)} ${o.kind.padEnd(9)} ${o.at.slice(0, 16)}  ${(o.title || '').slice(0, 60)}`);
@@ -238,21 +276,26 @@ if (cmd === 'status') {
 
 if (cmd === 'write') {
   const ref = args[1], bodyPath = args[2];
-  if (!ref || !bodyPath || !existsSync(bodyPath)) die('usage: diarium write <task-ref> <file> [--nothing-learned]');
-  ensure();
-  const body = readFileSync(bodyPath, 'utf8').trim();
+  if (!ref?.trim() || !bodyPath || !existsSync(bodyPath)) die('usage: diarium write <task-ref> <file> [--meta file.json] [--model M] [--role R] [--agent-name N] [--nothing-learned]');
+  const rules = ensure();
+  if (!rules.trim()) die(SETUP);
+  const body = checked(() => readText(bodyPath, 'entry file')).trim();
   if (!body) die('empty entry');
-  const limit = cap();
-  if (body.length > limit) die(`entry is ${body.length} characters — the cap declared in diarium/rules.md is ${limit}. Cut it, do not split it.`);
-  // "Nothing to learn" is first-class and recorded STRUCTURALLY so it can be counted: a corpus that is mostly this is
-  // telling you something, and that signal is lost if the fact hides inside a sentence.
-  const nothing = args.includes('--nothing-learned');
-
+  const limit = checked(() => textLimit(rules));
+  if (body.length > limit) die(`entry is ${body.length} UTF-16 code units — the cap declared in diarium/rules.md is ${limit}.`);
+  const { meta, nothing } = checked(() => writeOptions(args.slice(3)));
+  const cfg = checked(() => readObject(SETTINGS, 'settings.json'));
+  const extra = checked(() => additions(meta, cfg.fields));
   const task = resolveTask(ref);
-  // The closure time travels into the seal so the closure→entry INTERVAL is observable: an entry written minutes after
-  // the closure was lived, one written days later was reconstructed. Nobody declares which — declaring your own
-  // reliability is the self-asserted assurance this design refuses everywhere else.
-  if (existsSync(pendingPath(ref))) { try { task.closed_at = JSON.parse(readFileSync(pendingPath(ref), 'utf8')).at; } catch { /* keep going without it */ } }
+  // Only a tracker scan supplies a closure timestamp. A manual or legacy pending file can
+  // tell us when someone reported the task. The signing time is always state.time.generated_at.
+  const pending = pendingTask(ref);
+  if (pending) {
+    if (pending.tracker === 'bd' || pending.tracker === 'github') {
+      task.closed_at = pending.at;
+      task.closed_via = pending.tracker;
+    } else task.reported_at = pending.at;
+  }
 
   const { ordered, problems } = chain();
   if (problems.length) { console.error('✗ refusing to extend a broken store — fix it first:'); for (const p of problems) console.error('   • ' + p); process.exit(1); }
@@ -261,20 +304,28 @@ if (cmd === 'write') {
   const { priv, pub, kid } = key();
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const ust_id = `ust:${now.slice(0, 4)}${now.slice(5, 7)}${now.slice(8, 10)}.${now.slice(11, 13)}${now.slice(14, 16)}${now.slice(17, 19)}`;
-  const state = P.buildState({ domain_shard: kid, ust_id, key_id: kid, class: 'observation' },
-    { generated_at: now, valid_from: now, valid_to: now },
-    { entry: { kind: 'captured', value: nothing ? { text: body, task, learned: 'none' } : { text: body, task } } },
-    prev ? { prev } : undefined);
-  const doc = P.seal(state, priv, pub);
-  const v = P.verify(doc, { context: 'data' });
-  if (v.result !== 'VALID:LIGHT') die(`entry did not seal VALID:LIGHT: ${v.result || v.error}`);
+  const entry = { text: body, task };
+  if (nothing) entry.learned = 'none';
+  let doc;
+  try {
+    const state = P.buildState({ domain_shard: kid, ust_id, key_id: kid, class: 'observation' },
+      { generated_at: now, valid_from: now, valid_to: now },
+      { entry: { kind: 'captured', value: entry }, ...extra }, prev ? { prev } : undefined);
+    doc = P.seal(state, priv, pub);
+  } catch (e) {
+    die(e.code === 'E-BOUNDS' ? 'Entry exceeds UST capacity.' : 'Cannot seal entry. Check UST names, NFC text and string leaves.');
+  }
+  // The protocol checks its reserved names and bounds. Check exactly the bytes to be stored.
+  const serialized = JSON.stringify(doc) + '\n';
+  const v = P.verifyJson(serialized, { context: 'data' });
+  if (v.result !== 'VALID:LIGHT') die(`Entry rejected by UST (${v.error || v.result}). Check partition names and values.`);
 
   // Underscore separates fields, hyphen lives inside them: repo names carry hyphens, and a separator that can also
   // appear in the data is not a separator. No `ust:` prefix — a colon cannot be checked out on Windows. The name
   // carries no meaning; order is the chain's and identity is the content_hash.
   const name = `${ust_id.slice(4)}_${slug(task)}_${P.contentHash(doc).slice(7, 15)}.ust.json`;
-  writeFileSync(join(STORE, name), JSON.stringify(doc) + '\n');
-  if (existsSync(pendingPath(ref))) unlinkSync(pendingPath(ref));
+  writeFileSync(join(STORE, name), serialized, { flag: 'wx' });
+  if (pending) unlinkSync(pendingPath(ref));
   console.log('✓ entry sealed + stored');
   console.log('  file        :', name);
   if (nothing) console.log('  learned     : none (recorded as such, and countable)');
@@ -284,23 +335,37 @@ if (cmd === 'write') {
   process.exit(0);
 }
 
+// Both human views label declarations separately from the verified signing key. The machine view
+// remains the original ordered documents, including every application-defined partition.
+function details(d, markdown = false) {
+  const { entry, author, ...other } = d.state.data;
+  const lines = attribution(d, markdown);
+  const task = entry?.value?.task;
+  lines.push('Recorded · ' + d.state.time.generated_at);
+  if (task?.closed_at) lines.push('Closure · ' + (task.closed_via ?? 'source unspecified') + ' · ' + task.closed_at);
+  if (task?.reported_at) lines.push('Reported · ' + task.reported_at);
+  if (Object.keys(other).length) {
+    lines.push('Additional recorded data (references are unverified)');
+    lines.push(JSON.stringify(other, null, 2).split('\n').map((l) => '    ' + l).join('\n'));
+  }
+  return lines.join(markdown ? '\n\n' : '\n');
+}
+
 if (cmd === 'read') {
   const rawDepth = flag('depth', '3');
   const { ordered, problems } = chain();
   const depth = rawDepth === 'all' ? ordered.length : Number(rawDepth);
-  // --json emits the ordered DOCUMENTS so a caller can render its own view without re-deriving the chain. Without it,
-  // anyone wanting a different presentation writes a second chain walk, which is the duplication this tool exists to avoid.
+  if (problems.length) die('refusing to emit an order derived from a broken store:\n' + problems.join('\n'));
   if (args.includes('--json')) {
-    if (problems.length) { console.error('✗ refusing to emit an order derived from a broken store:'); for (const p of problems) console.error('   • ' + p); process.exit(1); }
     console.log(JSON.stringify(ordered.slice(-depth).map((x) => x.d)));
     process.exit(0);
   }
   if (!ordered.length) { console.log('  (no entries yet)'); process.exit(0); }
-  if (problems.length) console.log(`  ! ${problems.length} structural problem(s) — run: diarium verify\n`);
   console.log(`  walking back ${depth} hop(s) from the head of ${ordered.length} entries\n`);
-  for (const { f, d } of ordered.slice(-depth).reverse()) {
+  for (const { d } of ordered.slice(-depth).reverse()) {
     const st = d.state, v = st.data.entry?.value ?? {};
     console.log(`  ── ${st.id.ust_id}  ·  task ${v.task?.ref ?? v.task ?? '?'}${v.learned === 'none' ? '  ·  learned: none' : ''}`);
+    console.log(details(d));
     console.log('  ' + String(v.text ?? '').split('\n').join('\n  ') + '\n');
   }
   process.exit(0);
@@ -308,23 +373,10 @@ if (cmd === 'read') {
 
 if (cmd === 'verify') {
   const { ordered, problems } = chain();
-  const present = files();
-  if (!present.length) { console.log('  (no entries yet)'); process.exit(0); }
-  // Every file PRESENT, not just the chain-reachable ones: a tampered entry falls out of the chain, and verifying only
-  // what is reachable would leave its broken seal unreported.
-  const broken = [];
-  for (const f of present) {
-    let d; try { d = load(f); } catch { broken.push(`${f}: not parseable JSON`); continue; }
-    const v = P.verify(d, { context: 'data' });
-    if (v.result !== 'VALID:LIGHT') broken.push(`${f}: seal does NOT verify — ${v.result || v.error}`);
-  }
-  // Broken seals lead. A tampered entry is the FINDING; the orphans and extra heads it produces are consequences, and
-  // printing them first buries the one line that says what actually happened.
-  const fails = [...broken, ...problems];
-  if (fails.length) {
-    console.error(`✗ verify FAILED (${ordered.length} in chain, ${present.length} file(s) present):`);
-    for (const x of broken) console.error('   • ' + x);
-    if (broken.length && problems.length) console.error('   — and the structural consequences of that:');
+  const count = files().length;
+  if (!count) { console.log('  (no entries yet)'); process.exit(0); }
+  if (problems.length) {
+    console.error(`✗ verify FAILED (${ordered.length} in chain, ${count} file(s) present):`);
     for (const x of problems) console.error('   • ' + x);
     process.exit(1);
   }
@@ -333,9 +385,13 @@ if (cmd === 'verify') {
 }
 
 if (cmd === 'render') {
-  for (const { f, d } of chain().ordered) {
-    const st = d.state, v = st.data.entry?.value ?? {};
-    console.log(`${v.text}\n\n<sub>${f} · task ${v.task?.ref ?? v.task} · ${st.time.generated_at}</sub>\n\n---\n`);
+  const { ordered, problems } = chain();
+  if (problems.length) die('refusing to render a broken store:\n' + problems.join('\n'));
+  for (const { d } of ordered) {
+    const v = d.state.data.entry?.value ?? {};
+    const ref = v.task?.ref ?? (typeof v.task === 'string' ? v.task : undefined);
+    const task = ref ? `\n\n    Task: ${ref}` : '';
+    console.log(`${v.text}\n\n${details(d, true)}${task}\n\n---\n`);
   }
   process.exit(0);
 }
@@ -344,9 +400,11 @@ console.log(`diarium — a task closes, you write what you learned, it is sealed
 
   diarium scan                      what closed since last time (first run sets a baseline)
   diarium status                    closures owing an entry (exit 1 while any is owed)
+  diarium closed <ref>              manually report a closure [--title "..."]
   diarium write <ref> <file>        seal + chain + store   [--nothing-learned]
-  diarium read [--depth N]          walk the chain N hops back from the head
+                                    [--model M] [--role R] [--agent-name N] [--meta file.json]
+  diarium read [--depth N|all]      walk back from the head [--json for ordered documents]
   diarium verify                    every seal, one genesis, one head, no fork, no orphan
   diarium render                    markdown to stdout, derived, never stored
 
-The store is ./diarium/ — rules.md is prose you may rewrite, settings.json is structure.`);
+The store is ./diarium/. Supply rules.md before writing. Configure optional fields in settings.json.`);

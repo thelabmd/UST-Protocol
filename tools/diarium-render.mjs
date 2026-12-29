@@ -21,18 +21,20 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as P from '../packages/ust-protocol/index.mjs';
+import { attribution } from '../packages/diarium/bin/entry.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const MD = ROOT + 'diarium.md';
 const CLI = ROOT + 'node_modules/.bin/diarium';
 const SEP = '\n---\n\n';
 
-// The header is the agent's PROMPT — the rules it reads before writing. It is hand-written and this renderer must never
-// author it, so everything above the first entry is carried through untouched.
+// The header links to diarium/rules.md. Preserve it and every historical entry without adding inferred authors.
 const current = readFileSync(MD, 'utf8');
-const firstEntry = current.indexOf('\n## ');
-if (firstEntry < 0) { console.error('✗ diarium.md has no entries — refusing to guess where the header ends'); process.exit(1); }
-const header = current.slice(0, current.lastIndexOf(SEP, firstEntry) + SEP.length);
+// A signed note may start with plain text or contain its own headings. Only the header owns this boundary.
+const boundary = '<!-- diarium:entries -->\n' + SEP;
+const start = current.indexOf(boundary);
+if (start < 0) { console.error('✗ diarium.md has no entry marker — refusing to guess where the header ends'); process.exit(1); }
+const header = current.slice(0, start + boundary.length);
 
 let docs;
 try { docs = JSON.parse(execFileSync(CLI, ['read', '--depth', 'all', '--json'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })); }
@@ -48,7 +50,8 @@ const rendered = header + docs.map((d) => {
   const prev = st.provenance?.prev;
   const ch = P.contentHash(d);
   const lineage = prev ? `prev <code>${prev}</code>` : 'genesis (no prev)';
-  return `${text}\n\n<details>\n<summary>🔒 sealed · <code>${st.id.ust_id}</code> · <code>${ch}</code> · ${lineage}</summary>\n\n\`\`\`json\n${JSON.stringify(d)}\n\`\`\`\n\n</details>\n`;
+  const author = st.data.author ? attribution(d, true).join('  \n') + '\n\n' : '';
+  return `${text}\n\n${author}<details>\n<summary>🔒 sealed · <code>${st.id.ust_id}</code> · <code>${ch}</code> · ${lineage}</summary>\n\n\`\`\`json\n${JSON.stringify(d)}\n\`\`\`\n\n</details>\n`;
 }).join(SEP);
 
 if (process.argv.includes('--check')) {
