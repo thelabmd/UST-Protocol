@@ -12,7 +12,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { observe, inspectArchive } from './release-checks/registry.mjs';
-import { PARTIAL_RELEASE, versionOrder } from './release-checks/policy.mjs';
+import { PARTIAL_RELEASE, versionOrder, deliveryRecord, deliveryState } from './release-checks/policy.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const workspaces = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces;
@@ -156,6 +156,26 @@ else {
     fail('line-marker: expected ## ' + line + ' line' + (expected ? ' ' + expected : '') +
       ' for the observed registry state', published && m[1].trim() === '— unpublished');
   } else console.log('  ✓ line-marker: ' + m[0] + ' matches the registry');
+}
+
+// The heading follows the core. The delivery issue follows the whole line, even after
+// the core lands. Reuse the observations above and the tracker snapshot refreshed in CI.
+if (pubState.size !== workspaces.length) fail('delivery: missing or duplicate workspace observation');
+if (!blockers) {
+  const record = deliveryRecord({ changelog: CL, version: proto.version });
+  let tracker;
+  try { tracker = JSON.parse(readFileSync(join(root, 'tools/tracker-state.json'), 'utf8')); }
+  catch { /* Missing evidence is a hard failure below. */ }
+  const packages = Object.fromEntries([...pubState].map(([name, { state, version, tags }]) =>
+    [name + '@' + version, state !== 'published' ? 'pending' : tags.latest === version ? 'current' : 'lagging']));
+  const delivery = deliveryState({ record, packages, tracker });
+  if (['pending', 'deferred', 'partial', 'awaiting-evidence', 'verified'].includes(delivery)) {
+    console.log('  · delivery: ' + delivery + ' · #' + record.issue + ' (tracker snapshot)');
+    if (record.review) {
+      const due = !record.review.startsWith('after ') && record.review <= new Date().toISOString().slice(0, 10);
+      console.log('    review' + (due ? ' due' : '') + ' ' + record.review);
+    }
+  } else fail('delivery: ' + delivery + '. See tools/release-checks/SPEC.md S5 and S6.');
 }
 
 const result = blockers ? 1 : partial ? PARTIAL_RELEASE : 0;

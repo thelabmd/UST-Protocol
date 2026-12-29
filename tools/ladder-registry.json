@@ -2620,6 +2620,14 @@
       "code": "tools/release-checks/policy.mjs :: publication",
       "vector": "tools/release-checks/vectors.json :: lookup-failed",
       "test": "tools/release-checks/checks.test.mjs :: Check every fixed answer against its rule and run the actual gates with a failed lookup, an unchanged archive and the corresponding controls."
+    },
+    {
+      "round": 285,
+      "math": "tools/release-checks/MODEL.md :: M6. Delivery evidence",
+      "spec": "tools/release-checks/SPEC.md :: S6. Delivery evidence",
+      "code": "tools/release-checks/policy.mjs :: deliveryState",
+      "vector": "tools/release-checks/vectors.json :: partial-release",
+      "test": "tools/release-checks/checks.test.mjs :: Reconcile the core heading while another version is pending, then check the issue, the maintained tag and both reported sets against the registry."
     }
   ],
   "first_accounted_round": 76,

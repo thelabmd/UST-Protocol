@@ -27,6 +27,12 @@ readable map.
 
 ## rc.73 line — unpublished
 
+**Delivery** pending · [#189](https://github.com/thelabmd/UST-Protocol/issues/189#issuecomment-8193950259)
+- **Targets** `ust-protocol@1.0.0-rc.73` · `@ust-protocol/mcp@1.0.0-rc.63` · `@ust-protocol/web-signer@1.0.0-rc.27` · `ust-light@1.0.0-rc.58` · `diarium@0.3.0` · `@ust-protocol/operator@0.10.10` · `@ust-protocol/cli@1.0.0-rc.108`
+- **Impact** npm consumers still lack the fixes for [#177](https://github.com/thelabmd/UST-Protocol/issues/177) and portable Diarium entries from [#187](https://github.com/thelabmd/UST-Protocol/issues/187).
+- **Reason** The seven versions are awaiting a release decision together.
+- **Review** after the full local CI run for round 285 passes
+
 rc.72 reached npm, and round 239 changed `index.mjs` — the signature faculty is no longer bound to one caller. A
 published artifact is immutable, so the tree moves to rc.73 rather than re-cutting what consumers already hold.
 The line is opened by that PUBLICATION, exactly as the rule below states; the round is its first row.
@@ -55,6 +61,7 @@ release as the fix, not one release behind it.
 
 | version | round | what closed |
 |---------|-------|-------------|
+| **rc.73** | 285 | **When does a fix reach npm?** The [follow-up to round 284](https://github.com/thelabmd/UST-Protocol/issues/189#issuecomment-8193950259) found seven versions waiting on a green branch. Both release checks passed without a delivery issue. In a replay they also passed when all ten versions were present and the heading had been reconciled, with no evidence of a clean install. The [release policy](#release-policy) now keeps the decision and review condition visible. The [checks](tools/release-checks/SPEC.md#s6-delivery-evidence) follow the whole line through an interruption and compare the linked laboratory report with the actual package versions. The root lockfile correction in [#188](https://github.com/thelabmd/UST-Protocol/issues/188) added no version to publish. This round changes repository checks only. |
 | **rc.73** | 284 | **What did green release checks establish? ([#189](https://github.com/thelabmd/UST-Protocol/issues/189))** With three workspace versions published and seven pending, a simulated lookup failure moved one published version into the pending count and still passed. The version check reported four additional core exports and two in `ust-light`, then claimed parity. The revised checks distinguish an unknown read from confirmed absence, trace ordinary versions as well as release candidates, and compare the files behind declared commands. The CLI-only Diarium archive was readable all along. The new [controls](tools/release-checks/SPEC.md) exercise an interrupted release as well as a normal run. [The policy](#release-policy) keeps a declared hold visible and the release decision separate. No package was published by this change. |
 | **rc.73**<br>**diarium 0.3.0** | 283 | **What should a diary carry when the next author has only the signed files? ([#187](https://github.com/thelabmd/UST-Protocol/issues/187))** The owner caught a UST house rule in the proposed library contract. Clearing the rules still left a 560-unit cap in the writer. Diarium now asks a fresh project for its rules, preserves earlier ones and limits only trimmed text when configured. UST keeps its seven rules in `diarium/rules.md` and requires only model and role among the additions. Other projects may choose references, context and their own captured partitions. Two authors can share one verified LIGHT key. A manual report time and a tracker closure mean different things. The [model](./packages/diarium/MODEL.md), [profile](./packages/diarium/SPEC.md) and [vectors](./packages/diarium/vectors.json) follow the chain in [#99](https://github.com/thelabmd/UST-Protocol/issues/99) through executable CLI comparisons. All 65 earlier records retain their original bytes and order. The UST wire format is unchanged. |
 | **rc.73** | 282 | **What a clean install actually selects ([#188](https://github.com/thelabmd/UST-Protocol/issues/188)).** [#179](https://github.com/thelabmd/UST-Protocol/issues/179) checked the workspace entries in the lockfile. [#180](https://github.com/thelabmd/UST-Protocol/issues/180) made an unread audit distinguishable from a result. We compared three clean installs from `92e8ac8`. [PR #184](https://github.com/thelabmd/UST-Protocol/pull/184) raises the MCP SDK range and selects `1.32.2`. The existing range already admits `1.32.3`. Refreshing the lock within the declared ranges changes eleven versions on the same package paths. All ten workspace archives match the base byte for byte. The lock controls installs from this repository. A different minimum for consumers would require a manifest change and a release. |
@@ -570,7 +577,13 @@ is immutable. An explicit hold allows additional exports or commands for a packa
 changes and coverage. They establish neither full behavioral equivalence nor a release date.
 An unreadable registry response cannot establish absence.
 
-**After publication**, verify the target versions, tags, artifacts and provenance. Reconcile the
+**Track delivery for the whole line.** Starting with rc.73, link the outstanding versions to one
+open issue in the [delivery entry](tools/release-checks/SPEC.md#s5-one-decision-per-line).
+If publication is deferred, record what consumers lack, why the line is waiting and the date
+or event for review. Keep the issue open through a partial release and the subsequent checks.
+
+**After publication**, verify the target versions, `latest`, archives, provenance and a clean
+consumer install. Link the [report](tools/release-checks/SPEC.md#s6-delivery-evidence) and reconcile the
 line marker against the registry in a reviewed change and rerun the gates. For an interrupted
 release the dispatcher can give a recovery reason. Only measured mid-release differences in the
 two release checks are eligible for recovery. An unverified read or a changed published file blocks it.

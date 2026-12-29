@@ -32,6 +32,45 @@ is published, removing the hold while a gap exists is a hard failure. Hard error
 The release runner may tolerate this signal only for the two designated checks with `--resume`.
 A successful check never starts a release.
 
+## S5. One decision per line
+
+Starting with rc.73, keep one **Delivery** entry under the current core heading in
+[CHANGELOG.md](../../CHANGELOG.md#release-policy). Keep the entry when the heading loses its
+`— unpublished` marker. Earlier lines need no retrospective entries. A new round that changes only
+the root lockfile (#188) leaves the entry alone.
+
+* Write `**Delivery** pending · [#N](URL)` with a link to the issue or a comment in
+  `thelabmd/UST-Protocol`. Reuse the current discussion where it fits. The label and URL must agree.
+* List the exact versions intended for publication under `- **Targets**` as inline npm coordinates
+  separated by ` · `. Keep the list through an interruption, including versions already sent.
+* For `deferred`, supply `- **Impact**`, `- **Reason**` and `- **Review**` on consecutive lines.
+  The same group can accompany `pending`. Use a calendar date (`YYYY-MM-DD`, UTC) or `after`
+  followed by a named event. A due date is visible in the check. People evaluate named events.
+* Once delivery is verified, use `verified`, link the evidence comment in the same issue and retain
+  the targets. Keep the decision history in that issue. An outstanding entry on another line blocks
+  moving on.
+
+## S6. Delivery evidence
+
+The [binding check](../pending-binding-gate.mjs) refreshes the GitHub observations in CI and the
+Release preflight. Retry a request once if it times out before a response arrives. A second timeout,
+an HTTP error, a pull request or an unreadable response fails the refresh without replacing the snapshot.
+The [npm check](../npm-drift-check.mjs)
+uses that snapshot and its own registry observations. A standalone run uses the last saved snapshot.
+Require an open issue throughout a pending, deferred, partial or evidence-gathering state.
+
+After publication, compare every exact version, archive and maintained tag. In the linked comment,
+record how provenance and a fresh consumer installation were checked. Include two result lines using
+the coordinate format in S5. `**npm provenance verified**` lists the versions published for this line.
+`**Clean install verified**` lists all workspace versions installed together from the registry.
+The check resolves the comment by its permalink, requires the laboratory account and compares both
+sets exactly. These are reported results. CI independently checks the registry and archive contents.
+It does not repeat the provenance audit or consumer installation.
+
+An invalid record, missing evidence for a claim of verification or a closed outstanding issue is a
+hard failure, even in recovery. A stale tag or a stale core heading retains the S4 recovery rules
+while the delivery entry remains open. A dry run changes no entry.
+
 ## Evidence
 
 | Model | Rule | Implementation in [policy.mjs](policy.mjs) | Fixed examples in [vectors.json](vectors.json) |
@@ -40,6 +79,8 @@ A successful check never starts a release.
 | [M2](MODEL.md#m2-release-differences) | S2 | `compareSurface` | `held-exports`, `unheld-exports`, `command-only`, `missing-command`, `unchanged` |
 | [M3](MODEL.md#m3-version-evidence) | S3 | `versionRecorded` | `ordinary-version`, `wrong-package`, `longer-version`, `inline-version` |
 | [M4](MODEL.md#m4-partial-releases) | S4 | `canResume` | `resume-line`, `normal-run`, `failed-probe`, `other-step` |
+| [M5](MODEL.md#m5-one-decision-per-line) | S5 | `deliveryRecord` | `lockfile-only`, `deferred-date`, `missing-review`, `wrong-issue` |
+| [M6](MODEL.md#m6-delivery-evidence) | S6 | `deliveryState` | `dry-run`, `deferred-event`, `partial-release`, `stale-latest`, `unread-tracker`, `awaiting-evidence`, `missing-install`, `verified-delivery` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

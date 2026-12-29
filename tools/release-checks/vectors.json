@@ -109,6 +109,110 @@
       "id": "other-step", "rule": "S4",
       "input": { "resume": true, "command": "node tools/lockfile-record-gate.mjs", "status": 75 },
       "expected": false
+    },
+    {
+      "id": "lockfile-only", "rule": "S5",
+      "input": {
+        "version": "1.0.0-rc.73",
+        "changelog": "## rc.73 line — unpublished\n\n**Delivery** pending · [#189](https://github.com/thelabmd/UST-Protocol/issues/189)\n- **Targets** `ust-protocol@1.0.0-rc.73` · `diarium@0.3.0`\n\n| **workspace lock** | 282 | Root lockfile records (#188) |"
+      },
+      "expected": {"status": "pending", "issue": "189", "comment": null, "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]}
+    },
+    {
+      "id": "deferred-date", "rule": "S5",
+      "input": {
+        "version": "1.0.0-rc.73",
+        "changelog": "## rc.73 line — unpublished\n\n**Delivery** deferred · [#189](https://github.com/thelabmd/UST-Protocol/issues/189)\n- **Targets** `ust-protocol@1.0.0-rc.73` · `diarium@0.3.0`\n- **Impact** Portable entries unavailable.\n- **Reason** Release checks in progress.\n- **Review** 2028-02-29"
+      },
+      "expected": {"status": "deferred", "issue": "189", "comment": null, "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"], "review": "2028-02-29"}
+    },
+    {
+      "id": "missing-review", "rule": "S5",
+      "input": {
+        "version": "1.0.0-rc.73",
+        "changelog": "## rc.73 line — unpublished\n\n**Delivery** deferred · [#189](https://github.com/thelabmd/UST-Protocol/issues/189)\n- **Targets** `ust-protocol@1.0.0-rc.73` · `diarium@0.3.0`\n- **Impact** Portable entries unavailable.\n- **Reason** Release checks in progress."
+      },
+      "expected": null
+    },
+    {
+      "id": "wrong-issue", "rule": "S5",
+      "input": {
+        "version": "1.0.0-rc.73",
+        "changelog": "## rc.73 line — unpublished\n\n**Delivery** pending · [#188](https://github.com/thelabmd/UST-Protocol/issues/189)\n- **Targets** `ust-protocol@1.0.0-rc.73` · `diarium@0.3.0`"
+      },
+      "expected": null
+    },
+    {
+      "id": "dry-run", "rule": "S6",
+      "input": {
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]},
+        "packages": {"ust-protocol@1.0.0-rc.73": "pending", "diarium@0.3.0": "pending", "@ust-protocol/operator@0.10.10": "current"},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}}
+      },
+      "expected": "pending"
+    },
+    {
+      "id": "deferred-event", "rule": "S6",
+      "input": {
+        "record": {"status": "deferred", "issue": "189", "comment": null, "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"], "review": "after the compatibility checks pass"},
+        "packages": {"ust-protocol@1.0.0-rc.73": "pending", "diarium@0.3.0": "pending", "@ust-protocol/operator@0.10.10": "current"},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}}
+      },
+      "expected": "deferred"
+    },
+    {
+      "id": "partial-release", "rule": "S6",
+      "input": {
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]},
+        "packages": {"ust-protocol@1.0.0-rc.73": "current", "diarium@0.3.0": "pending", "@ust-protocol/operator@0.10.10": "current"},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}}
+      },
+      "expected": "partial"
+    },
+    {
+      "id": "stale-latest", "rule": "S6",
+      "input": {
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]},
+        "packages": {"ust-protocol@1.0.0-rc.73": "current", "diarium@0.3.0": "lagging", "@ust-protocol/operator@0.10.10": "current"},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}}
+      },
+      "expected": "partial"
+    },
+    {
+      "id": "unread-tracker", "rule": "S6",
+      "input": {
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]},
+        "packages": {"ust-protocol@1.0.0-rc.73": "current", "diarium@0.3.0": "pending", "@ust-protocol/operator@0.10.10": "current"},
+        "tracker": null
+      },
+      "expected": "unknown-tracker"
+    },
+    {
+      "id": "awaiting-evidence", "rule": "S6",
+      "input": {
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]},
+        "packages": {"ust-protocol@1.0.0-rc.73": "current", "diarium@0.3.0": "current", "@ust-protocol/operator@0.10.10": "current"},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}}
+      },
+      "expected": "awaiting-evidence"
+    },
+    {
+      "id": "missing-install", "rule": "S6",
+      "input": {
+        "record": {"status": "verified", "issue": "189", "comment": "1", "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]},
+        "packages": {"ust-protocol@1.0.0-rc.73": "current", "diarium@0.3.0": "current", "@ust-protocol/operator@0.10.10": "current"},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "delivery": {"issue": "189", "comment": "1", "provenance": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]}}
+      },
+      "expected": "unverified"
+    },
+    {
+      "id": "verified-delivery", "rule": "S6",
+      "input": {
+        "record": {"status": "verified", "issue": "189", "comment": "1", "targets": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]},
+        "packages": {"ust-protocol@1.0.0-rc.73": "current", "diarium@0.3.0": "current", "@ust-protocol/operator@0.10.10": "current"},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "delivery": {"issue": "189", "comment": "1", "provenance": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"], "install": ["@ust-protocol/operator@0.10.10", "diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]}}
+      },
+      "expected": "verified"
     }
   ]
 }

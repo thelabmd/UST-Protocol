@@ -66,3 +66,83 @@ export function canResume({ resume, command, status }) {
   return resume === true && status === PARTIAL_RELEASE &&
     (command === 'node tools/npm-drift-check.mjs' || command === 'npm run test:version-truth');
 }
+
+const repo = 'thelabmd/UST-Protocol';
+const issueURL = 'https://github.com/' + repo + '/issues/';
+
+// Coordinates are sets. Reject duplicates before comparing them, including in the report.
+function coordinates(text) {
+  const items = text?.split(' · ') ?? [];
+  if (!items.length || new Set(items).size !== items.length ||
+      !items.every((s) => /^`(?:@[a-z0-9.-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+(?:-rc\.\d+)?`$/.test(s))) return null;
+  return items.map((s) => s.slice(1, -1)).sort();
+}
+
+function reviewCondition(text) {
+  if (/^after \S+(?: \S+)+$/.test(text)) return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(text);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
+// A numbered work row or an older release can never supply the current line's decision.
+export function deliveryRecord({ changelog, version }) {
+  const line = /^1\.0\.0-(rc\.\d+)$/.exec(version)?.[1];
+  if (!line) return null;
+  const sections = changelog.replace(/[ \t]*\r?\n/g, '\n').split(/^## /m);
+  const matches = sections.filter((s) => s.startsWith(line + ' line\n') || s.startsWith(line + ' line — unpublished\n'));
+  if (matches.length !== 1 || sections.some((s) => s !== matches[0] && /^\*\*Delivery\*\* (pending|deferred) /m.test(s))) return null;
+  const section = matches[0];
+  const entries = [...section.matchAll(/^\*\*Delivery\*\*/gm)];
+  if (entries.length !== 1) return null;
+  const [header, list, ...details] = section.slice(entries[0].index).trimEnd().split('\n\n', 1)[0].split('\n');
+  const match = /^\*\*Delivery\*\* (pending|deferred|verified) · \[#([1-9]\d*)\]\(([^)#]+)(?:#issuecomment-([1-9]\d*))?\)$/.exec(header);
+  if (!match || match[3] !== issueURL + match[2]) return null;
+  const [, status, issue, , comment] = match;
+  const targets = coordinates(/^- \*\*Targets\*\* (.+)$/.exec(list)?.[1]);
+  if (!targets) return null;
+  const record = { status, issue, comment: comment ?? null, targets };
+  if (status === 'verified') return comment && !details.length ? record : null;
+  if (!details.length && status === 'pending') return record;
+  const review = /^- \*\*Review\*\* (.+)$/.exec(details[2])?.[1];
+  if (details.length !== 3 || !/^- \*\*Impact\*\* \S/.test(details[0]) ||
+      !/^- \*\*Reason\*\* \S/.test(details[1]) || !reviewCondition(review)) return null;
+  return { ...record, review };
+}
+
+// Keep only the public result sets from the linked comment. Never store the body.
+export function deliveryReport(record, response) {
+  const { issue, comment } = record;
+  if (response?.html_url !== issueURL + issue + '#issuecomment-' + comment ||
+      response.user?.login !== 'thelabmd' || typeof response.body !== 'string') return null;
+  const lines = response.body.split(/\r?\n/);
+  function result(label) {
+    const matches = lines.filter((s) => s.startsWith(label));
+    return matches.length === 1 ? coordinates(matches[0].slice(label.length)) : null;
+  }
+  const provenance = result('**npm provenance verified** ');
+  const install = result('**Clean install verified** ');
+  return provenance && install ? { issue, comment, provenance, install } : null;
+}
+
+// The caller supplies one observation per workspace, after archive and deprecation checks.
+export function deliveryState({ record, packages, tracker }) {
+  if (!record?.targets?.length || !['pending', 'deferred', 'verified'].includes(record.status)) return 'invalid-record';
+  const all = Object.keys(packages).sort();
+  const { targets, status, issue, comment } = record;
+  if (targets.some((id) => !Object.hasOwn(packages, id)) ||
+      all.some((id) => packages[id] === 'pending' && !targets.includes(id))) return 'untracked-version';
+  if (all.some((id) => !['current', 'pending', 'lagging'].includes(packages[id]))) return 'unknown';
+  if (tracker?.repo !== repo) return 'unknown-tracker';
+  const complete = all.every((id) => packages[id] === 'current');
+  if (status === 'verified') {
+    const report = tracker.delivery;
+    if (!complete || report?.issue !== issue || report.comment !== comment ||
+        !isDeepStrictEqual(report.provenance, targets) || !isDeepStrictEqual(report.install, all)) return 'unverified';
+    return 'verified';
+  }
+  if (tracker.issues?.[issue]?.state !== 'OPEN') return 'issue-not-open';
+  if (complete) return 'awaiting-evidence';
+  if (targets.some((id) => packages[id] !== 'pending') || all.some((id) => packages[id] === 'lagging')) return 'partial';
+  return status;
+}

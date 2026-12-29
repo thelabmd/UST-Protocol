@@ -908,6 +908,10 @@
     {
       "round": 284,
       "no_recap": "Round 284 addresses the release checks in #189. The issue stays open for review and its separate closing report with a signed diary entry."
+    },
+    {
+      "round": 285,
+      "no_recap": "Round 285 tracks delivery of the pending release line in #189. The issue stays open for the release decision and consumer checks. Its closing report will carry the signed diary entry."
     }
   ]
 }

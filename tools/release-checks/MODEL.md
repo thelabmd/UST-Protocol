@@ -36,3 +36,30 @@ The core has its own release heading. A traced workspace has evidence for every 
 Ordinary CI requires all checks to pass. In an explicitly requested release recovery, the only tolerable
 failures are the known differences caused by a partially published line. If any failure is of another kind,
 the run fails. A recovery that tolerates a difference must say so.
+
+## M5. One decision per line
+
+Let `W` be the set of exact workspace coordinates (name and version) and `T ⊆ W` the nonempty set
+intended for publication on this line. Three packages already on npm when the other seven are
+selected do not constitute a partial release. A root lockfile correction leaves both sets unchanged.
+It creates no new delivery obligation and cannot retire an existing one.
+
+One open issue carries the decision for the entire outstanding set. A deferral records the consumer
+impact, the reason and a date or named event for review. Reaching that condition calls for a decision.
+It grants no authority to publish. The heading records only the core version's presence on npm.
+
+## M6. Delivery evidence
+
+For a complete observation let `P ⊆ W` be the versions found on npm with matching archive contents
+and `L ⊆ P` those also selected by `latest`. Every absent target must be accounted for (`W ∖ P ⊆ T`).
+Unknown observations and failed checks block the decision. A timeout supplies no observation.
+A fresh read can supply one. A saved answer cannot substitute for a failed refresh.
+
+* With `P ∩ T = ∅` and `L = P`, the line is pending or explicitly deferred.
+* With `L ≠ W`, either a landed target or a lagging maintained tag means partial delivery.
+  The issue stays open.
+* With `L = W`, the line awaits evidence until a report records provenance for `T` and a clean
+  consumer install of `W`. Only the conjunction establishes verified delivery.
+
+CI, a packaging rehearsal and skipping an existing version supply none of the missing observations.
+An issue can close after verification without changing the historical link.

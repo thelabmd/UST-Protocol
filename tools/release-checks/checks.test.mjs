@@ -6,11 +6,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { publication, compareSurface, versionRecorded, canResume, versionOrder } from './policy.mjs';
+import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const { vectors } = JSON.parse(read('vectors.json'));
-const rules = { S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume };
+const rules = { S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume, S5: deliveryRecord, S6: deliveryState };
 
 for (const { id, rule, input, expected } of vectors) {
   test(rule + ' ' + id, () => assert.deepEqual(rules[rule](input), expected));
@@ -54,6 +54,42 @@ test('free prose, another version and a non-release section cannot supply a miss
   ]) assert.equal(versionRecorded({ name, version, changelog }), false);
 });
 
+test('a lockfile-only round leaves the line intact and a deferral has a review condition', () => {
+  const { input, expected } = vectors.find((v) => v.id === 'lockfile-only');
+  assert.deepEqual(deliveryRecord({ ...input, changelog: input.changelog.split('\n\n|')[0] }), expected);
+  const prose = input.changelog.replace('\n\n', '  \r\n\r\nSee **Delivery** below.\r\n\r\n');
+  assert.deepEqual(deliveryRecord({ ...input, changelog: prose }), expected);
+  const deferred = vectors.find((v) => v.id === 'deferred-date').input;
+  const doc = deferred.changelog;
+  const parse = (changelog) => deliveryRecord({ ...deferred, changelog });
+  for (const bad of [
+    doc.replace('2028-02-29', '2027-02-29'), doc.replace('2028-02-29', 'later'),
+    doc.replace(/^- \*\*Impact\*\* .*\n/m, ''), doc.replace(/^- \*\*Reason\*\* .*\n/m, ''),
+    doc.replace('github.com/', 'example.org/'),
+    doc.replace('issues/189', 'pull/189'), doc.replace('diarium@0.3.0', 'ust-protocol@1.0.0-rc.73'),
+    doc.replace('rc.73 line', 'rc.72 line'), doc + '\n\n' + doc.split('\n\n')[1],
+    doc + '\n\n' + doc.replace('rc.73 line', 'rc.72 line'),
+  ]) assert.equal(parse(bad), null);
+  assert.equal(parse(doc.replace('2028-02-29', 'after round 285 passes CI')).review, 'after round 285 passes CI');
+});
+
+test('all observed versions and both evidence sets are binding, including the issue and comment', () => {
+  const { input } = vectors.find((v) => v.id === 'verified-delivery');
+  const report = input.tracker.delivery;
+  for (const patch of [
+    { issue: '188' }, { comment: '2' }, { provenance: [] }, { install: report.provenance },
+    { provenance: report.install }, { install: [...report.install, 'another@1.0.0'] },
+  ]) assert.equal(deliveryState({ ...input, tracker: { ...input.tracker, delivery: { ...report, ...patch } } }), 'unverified');
+  for (const value of ['lagging', 'pending', 'unknown']) {
+    const packages = { ...input.packages, 'diarium@0.3.0': value };
+    assert.notEqual(deliveryState({ ...input, packages }), 'verified');
+  }
+  const active = vectors.find((v) => v.id === 'dry-run').input;
+  assert.equal(deliveryState({ ...active, record: { ...active.record, targets: [] } }), 'invalid-record');
+  for (const packages of [{ ...active.packages, 'another@1.0.0': 'pending' }, {}])
+    assert.equal(deliveryState({ ...active, packages }), 'untracked-version');
+});
+
 // Run the actual gate programs with a private PATH and small, real tarballs.
 // The local npm substitute knows only the observations supplied by each example.
 const npmFixture = [
@@ -74,7 +110,7 @@ function fixture(t) {
   const bin = join(root, 'bin');
   mkdirSync(bin);
   mkdirSync(join(root, 'tools/release-checks'), { recursive: true });
-  for (const file of ['npm-drift-check.mjs', 'version-truth-gate.mjs', 'run-ci-locally.mjs', 'lockfile-record-gate.mjs',
+  for (const file of ['npm-drift-check.mjs', 'version-truth-gate.mjs', 'run-ci-locally.mjs', 'lockfile-record-gate.mjs', 'pending-binding-gate.mjs',
     'release-checks/policy.mjs', 'release-checks/registry.mjs']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(root, 'tools', file));
   }
@@ -106,7 +142,7 @@ function fixture(t) {
   const core = { name: 'ust-protocol', version: '1.0.0-rc.73', main: './index.mjs' };
   const cli = { name: 'diarium', version: '0.3.0', bin: { diarium: './new.mjs' } };
   const op = { name: '@ust-protocol/operator', version: '0.10.10' };
-  add('core', core, 'export const added = 1;', { ...core, version: '1.0.0-rc.72' }, 'export const earlier = 1;');
+  add('ust-protocol', core, 'export const added = 1;', { ...core, version: '1.0.0-rc.72' }, 'export const earlier = 1;');
   add('diarium', cli, 'new command', { ...cli, version: '0.2.27', bin: { diarium: './previous.mjs' } }, 'old command');
   add('operator', op, 'export const kept = 1;', op, 'export const kept = 1;');
   yes('ust-protocol@1.0.0-rc.36 version deprecated', { version: '1.0.0-rc.36', deprecated: 'test control' });
@@ -120,25 +156,167 @@ function fixture(t) {
   writeFileSync(join(root, 'package-lock.json'), JSON.stringify(lock));
   writeFileSync(join(root, 'package.json'), JSON.stringify({ version, workspaces }));
   // The historical checks require twenty rounds and retain the documented duplicate of 67.
-  const changelog = ['## rc.73 line — unpublished', '| **rc.73**<br>**diarium 0.3.0** | 283 | Handoff |',
+  const repo = 'thelabmd/UST-Protocol';
+  const issueURL = 'https://github.com/' + repo + '/issues/';
+  const tracker = join(root, 'tools/tracker-state.json');
+  const saveIssue = (state) => writeFileSync(tracker, JSON.stringify({ repo, issues: { 189: { state } } }));
+  saveIssue('OPEN');
+  const changelog = ['## rc.73 line — unpublished', '',
+    '**Delivery** pending · [#189](' + issueURL + '189)',
+    '- **Targets** `ust-protocol@1.0.0-rc.73` · `diarium@0.3.0`', '',
+    '| **rc.73**<br>**diarium 0.3.0** | 283 | Handoff |',
     '| **operator 0.10.10** | 239 | Commands |',
     ...Array.from({ length: 20 }, (_, i) => '| **rc.73** | ' + (201 - i) + ' | Body |'),
     '## rc.38 line', '| **rc.38** | 67 | Older |', '## rc.37 line', '| **rc.37** | 67 | Oldest |'].join('\n');
   const change = (text) => writeFileSync(join(root, 'CHANGELOG.md'), text);
   change(changelog);
+  function land(folder, latest = true) {
+    const dir = join(root, 'packages', folder);
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json')));
+    const entry = pkg.bin?.diarium ?? 'index.mjs';
+    const stage = join(root, 'sent', folder);
+    packageFiles(join(stage, 'package'), pkg, readFileSync(join(dir, entry)));
+    const pack = folder + '-sent.tgz';
+    execFileSync('tar', ['-czf', join(bin, pack), 'package'], { cwd: stage });
+    const id = pkg.name + '@' + pkg.version;
+    reply['pack ' + id] = { pack };
+    yes(id + ' version', pkg.version);
+    yes(id + ' version deprecated', pkg.version);
+    const catalog = reply['view ' + pkg.name + ' versions dist-tags'].json;
+    catalog.versions.push(pkg.version);
+    if (latest) catalog['dist-tags'].latest = pkg.version;
+  }
   const run = (file, ...args) => {
     writeFileSync(join(bin, 'responses.json'), JSON.stringify(reply));
-    const r = spawnSync(process.execPath, ['tools/' + file + '.mjs', ...args], {
+    const setup = file === 'pending-binding-gate' ? ['--import', './bin/github.mjs'] : [];
+    const r = spawnSync(process.execPath, [...setup, 'tools/' + file + '.mjs', ...args], {
       cwd: root, encoding: 'utf8', timeout: 45_000,
       env: { HOME: root, TMPDIR: root, PATH: [bin, dirname(process.execPath), '/usr/bin', '/bin'].join(delimiter) },
     });
     assert.ifError(r.error);
     return { status: r.status, out: r.stdout + r.stderr };
   };
-  return { root, reply, change, changelog, run, missing };
+  return { root, reply, change, changelog, run, missing, saveIssue, land, issueURL, tracker };
 }
 
 const drift = 'npm-drift-check', truth = 'version-truth-gate';
+
+// Exercise the real snapshot writer without sending any requests to GitHub.
+function bindings({ root, run, issueURL }) {
+  mkdirSync(join(root, 'spec'));
+  for (const name of ['UST-1.0.md', 'UST-1.0-formal-model.md'])
+    writeFileSync(join(root, 'spec', name), '**Binding: pending — UST-Protocol#127**\n'.repeat(2));
+  writeFileSync(join(root, 'bin/github.mjs'), `
+    import { readFileSync } from 'node:fs';
+    const responses = JSON.parse(readFileSync('./bin/github.json'));
+    globalThis.fetch = async (url, options) => {
+      const base = 'https://api.github.com/repos/thelabmd/UST-Protocol/issues/';
+      if (!url.startsWith(base) || options.redirect !== 'error') throw new Error('Unexpected request');
+      const fixture = responses[url.slice(base.length)];
+      const row = Array.isArray(fixture) ? fixture.shift() : fixture;
+      if (row === 'connect-timeout') throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
+      if (row === 'timeout') throw new DOMException('timeout', 'TimeoutError');
+      if (row === 'invalid') return { ok: true, json: async () => { throw new SyntaxError(); } };
+      return { ok: !!row, status: row ? 200 : 404, json: async () => row };
+    };
+  `);
+  const open = (id) => ({ html_url: issueURL + id, state: 'open', closed_at: null });
+  return (responses = {}) => {
+    writeFileSync(join(root, 'bin/github.json'), JSON.stringify({ 127: open(127), 189: open(189), ...responses }));
+    return run('pending-binding-gate', '--write');
+  };
+}
+
+test('refresh rejects an unavailable issue, a pull request or a closed issue without overwriting the snapshot', (t) => {
+  const f = fixture(t), refresh = bindings(f);
+  const first = refresh();
+  assert.equal(first.status, 0, first.out);
+  const original = readFileSync(f.tracker, 'utf8');
+  assert.equal(JSON.parse(original).issues[189].state, 'OPEN');
+  const issue = { html_url: f.issueURL + '189', state: 'open' };
+  for (const response of [null, { ...issue, pull_request: {} }, { ...issue, html_url: f.issueURL + '188' },
+    { ...issue, state: 'closed' }, { ...issue, state: null }]) {
+    assert.equal(refresh({ 189: response }).status, 1);
+    assert.equal(readFileSync(f.tracker, 'utf8'), original);
+  }
+});
+
+test('only a timeout permits one fresh read, never a fallback to the old snapshot', (t) => {
+  const f = fixture(t), refresh = bindings(f);
+  const open = { html_url: f.issueURL + '189', state: 'open' };
+  const retry = refresh({ 189: ['connect-timeout', open] });
+  assert.equal(retry.status, 0, retry.out);
+  assert.match(retry.out, /Retrying once/);
+  const original = readFileSync(f.tracker, 'utf8');
+  for (const sequence of [['timeout', 'timeout', open], [null, open], ['invalid', open],
+    ['timeout', { ...open, state: 'closed' }]]) {
+    const failed = refresh({ 189: sequence });
+    assert.equal(failed.status, 1, failed.out);
+    assert.equal(readFileSync(f.tracker, 'utf8'), original);
+  }
+});
+
+test('a partial release still needs an open issue even when the core marker is reconciled', (t) => {
+  const { run, change, changelog, land, saveIssue, tracker } = fixture(t);
+  change(changelog.replace(/^\*\*Delivery\*\*.*$/m, ''));
+  const absent = run(drift);
+  assert.equal(absent.status, 1, absent.out);
+  assert.match(absent.out, /delivery: invalid-record/);
+  change(changelog.replace('pending ·', 'deferred ·').replace('`diarium@0.3.0`',
+    '`diarium@0.3.0`\n- **Impact** Missing entries\n- **Reason** More testing\n- **Review** 2000-01-01'));
+  const due = run(drift);
+  assert.equal(due.status, 0, due.out);
+  assert.match(due.out, /review due 2000-01-01/);
+  change(changelog);
+  land('ust-protocol');
+  const interrupted = run(drift);
+  assert.equal(interrupted.status, 75, interrupted.out);
+  assert.match(interrupted.out, /delivery: partial/);
+  saveIssue('CLOSED');
+  const blocked = run(drift);
+  assert.equal(blocked.status, 1, blocked.out);
+  assert.match(blocked.out, /delivery: issue-not-open/);
+  change(changelog.replace(' — unpublished', ''));
+  assert.equal(run(drift).status, 1);
+  saveIssue('OPEN');
+  land('diarium', false);
+  const stale = run(drift);
+  assert.equal(stale.status, 75, stale.out);
+  assert.match(stale.out, /delivery: partial/);
+  writeFileSync(tracker, 'invalid');
+  assert.equal(run(drift).status, 1);
+});
+
+test('the reconciled heading and every latest tag still need a matching laboratory report', (t) => {
+  const f = fixture(t), refresh = bindings(f);
+  f.land('ust-protocol');
+  f.land('diarium');
+  const published = f.changelog.replace(' — unpublished', '');
+  f.change(published);
+  const checked = f.run(drift);
+  assert.equal(checked.status, 0, checked.out);
+  assert.match(checked.out, /delivery: awaiting-evidence/);
+  f.change(published.replace('pending ·', 'verified ·').replace('issues/189)', 'issues/189#issuecomment-1)'));
+  assert.equal(f.run(drift).status, 1);
+  const targets = '`ust-protocol@1.0.0-rc.73` · `diarium@0.3.0`';
+  const report = {
+    html_url: f.issueURL + '189#issuecomment-1', user: { login: 'thelabmd' },
+    body: '**npm provenance verified** ' + targets + '\n**Clean install verified** ' + targets + ' · `@ust-protocol/operator@0.10.10`',
+  };
+  const write = (patch) => refresh({ 'comments/1': { ...report, ...patch } });
+  for (const patch of [{ user: { login: 'another' } }, { html_url: f.issueURL + '188#issuecomment-1' },
+    { body: 'Dry run complete.' }, { body: report.body.split('\n')[0] }, { body: report.body + '\n' + report.body }])
+    assert.equal(write(patch).status, 1);
+  assert.equal(write({ body: report.body.replace('0.3.0', '0.2.27') }).status, 0);
+  assert.equal(f.run(drift).status, 1);
+  const saved = write({});
+  assert.equal(saved.status, 0, saved.out);
+  const final = f.run(drift);
+  assert.equal(final.status, 0, final.out);
+  assert.match(final.out, /delivery: verified/);
+  f.reply['view diarium versions dist-tags'].json['dist-tags'].latest = '0.2.27';
+  assert.equal(f.run(drift).status, 1);
+});
 
 test('a declared hold keeps the measured gap and recognizes a CLI without index.mjs', (t) => {
   const { run, change, changelog } = fixture(t);
@@ -269,11 +447,11 @@ test('a matching lock record cannot supply the missing changelog evidence for ei
 
 test('a stale published marker is recoverable only when artifact checks succeed', (t) => {
   const { root, reply, run, change, changelog } = fixture(t);
-  const pkg = join(root, 'packages/core/package.json');
+  const pkg = join(root, 'packages/ust-protocol/package.json');
   const current = JSON.parse(readFileSync(pkg, 'utf8'));
   current.version = '1.0.0-rc.72';
   writeFileSync(pkg, JSON.stringify(current));
-  writeFileSync(join(root, 'packages/core/index.mjs'), 'export const earlier = 1;');
+  writeFileSync(join(root, 'packages/ust-protocol/index.mjs'), 'export const earlier = 1;');
   reply['view ust-protocol@1.0.0-rc.72 version'] = { json: current.version };
   const published = changelog.replaceAll('rc.73', 'rc.72');
   change(published.replace(' — unpublished', ''));
@@ -299,7 +477,7 @@ test('a stale published marker is recoverable only when artifact checks succeed'
   const stale = run(drift);
   assert.equal(stale.status, 75, stale.out);
   assert.match(stale.out, /line-marker/);
-  writeFileSync(join(root, 'packages/core/index.mjs'), 'unexpected change');
+  writeFileSync(join(root, 'packages/ust-protocol/index.mjs'), 'unexpected change');
   const changed = run(drift);
   assert.equal(changed.status, 1, changed.out);
   assert.match(changed.out, /differs from the PUBLISHED artifact/);
