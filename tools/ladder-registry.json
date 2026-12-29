@@ -2590,6 +2590,20 @@
         "excluded": "A vector is a fixed input and a declared result a second implementation reproduces; this gate reads this repository's own tracker."
       },
       "test": "tools/recap-per-issue-gate.mjs :: removing #174's own record reddens the leg BY NAME with 7 in scope — the exemplar is now checked by the check it created, and the old floor would have passed that mutation silently."
+    },
+    {
+      "round": 282,
+      "math": {
+        "excluded": "This refresh selects package versions for one checkout. It changes no mathematical property of UST documents, verification or the Diarium profile."
+      },
+      "spec": {
+        "excluded": "Package resolution by npm is local to this workspace. The protocol and public package contracts keep their existing requirements."
+      },
+      "code": "package-lock.json :: Eleven version selections within the declared ranges. All workspace versions, links and runtime dependency declarations remain unchanged.",
+      "vector": {
+        "excluded": "An npm audit depends on a live registry. Its outcome is time dependent and cannot be a fixed conformance answer for an independent UST implementation."
+      },
+      "test": "tools/dependency-audit-gate.mjs :: A clean npm ci uses the selected versions. The production audit runs with its existing threshold and its controls for a finding, an unavailable registry and an unreadable response."
     }
   ],
   "first_accounted_round": 76,

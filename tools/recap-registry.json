@@ -896,6 +896,10 @@
     {
       "round": 281,
       "no_recap": "Round 281 corrects the floor of the leg round 279 built and closes no issue; #174's diary was sealed at its closing and a second entry would be a retelling."
+    },
+    {
+      "round": 282,
+      "no_recap": "Round 282 updates the workspace lock for #188. The issue stays open for review. Its report and diary entry belong to the separate closure."
     }
   ]
 }
