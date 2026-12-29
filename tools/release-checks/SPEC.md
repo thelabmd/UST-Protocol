@@ -80,6 +80,21 @@ either side require the same field and exact range text. Report the consumer, fi
 and discrepancy. A move between fields is one removal and one addition. Keep version, link
 and orphan checks independent. This check never rewrites the lock or selects third-party versions.
 
+## S8. Publication and retries
+
+Accept exactly the ordinary invocation (no arguments) or one `--dry-run` flag. Reject obsolete,
+unknown, repeated and conflicting arguments before starting any command. A dry run packs and
+checks the workspaces locally with npm lifecycle scripts disabled.
+
+Before writing, observe the full line using S1. Skip only an exact version already at `latest`.
+Refuse to move a newer tag backwards. An existing version whose tag lags blocks further writes
+with status 75. Report incomplete or inconsistent observations as errors. Never edit tags.
+
+Publish missing versions in dependency order with an explicit `--tag latest`. Read each new
+version and its maintained tag back before proceeding. Allow bounded propagation time, without
+repeating a write. Recheck the entire line at the end, including skipped packages. A rerun
+applies the same rules. The delivery report still requires S6.
+
 ## Evidence
 
 | Model | Rule | Implementation in [policy.mjs](policy.mjs) | Fixed examples in [vectors.json](vectors.json) |
@@ -91,6 +106,7 @@ and orphan checks independent. This check never rewrites the lock or selects thi
 | [M5](MODEL.md#m5-one-decision-per-line) | S5 | `deliveryRecord` | `lockfile-only`, `deferred-date`, `missing-review`, `wrong-issue` |
 | [M6](MODEL.md#m6-delivery-evidence) | S6 | `deliveryState` | `dry-run`, `deferred-event`, `partial-release`, `stale-latest`, `unread-tracker`, `awaiting-evidence`, `missing-install`, `verified-delivery` |
 | [M7](MODEL.md#m7-workspace-dependency-records) | S7 | `siblingRangeDrift` | `matching-ranges`, `stale-range`, `missing-range`, `extra-range`, `moved-range` |
+| [M8](MODEL.md#m8-publication-and-retries) | S8 | `publishAction` | `ordinary-run`, `pack-only`, `obsolete-promotion`, `conflicting-flags`, `first-publish`, `pending-publish`, `already-current`, `retry-lag`, `newer-tag`, `unknown-publish` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

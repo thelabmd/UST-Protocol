@@ -2636,6 +2636,14 @@
       "code": "tools/release-checks/policy.mjs :: siblingRangeDrift",
       "vector": "tools/release-checks/vectors.json :: stale-range",
       "test": "tools/release-checks/checks.test.mjs :: Change only Diarium's recorded range while keeping versions and links intact. Check missing, extra and moved requirements and the matching lock."
+    },
+    {
+      "round": 287,
+      "math": "tools/release-checks/MODEL.md :: M8. Publication and retries",
+      "spec": "tools/release-checks/SPEC.md :: S8. Publication and retries",
+      "code": "tools/release-checks/policy.mjs :: publishAction",
+      "vector": "tools/release-checks/vectors.json :: retry-lag",
+      "test": "tools/release-checks/checks.test.mjs :: Run the real publisher with an isolated npm substitute. Observe its commands, replay a lagging tag, and move an earlier tag before the final read."
     }
   ],
   "first_accounted_round": 76,

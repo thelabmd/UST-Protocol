@@ -74,3 +74,15 @@ A pair with two different strings is stale, even when both ranges allow the same
 
 A workspace link can load the correct local code in all three cases. A successful install
 therefore cannot establish this equality. Third-party resolution is a separate observation.
+
+## M8. Publication and retries
+
+For each coordinate in the ordered release line, S1 classifies the exact version and the
+catalogue. Only a confirmed absence can authorize a new publication. An existing version can
+be skipped only if the maintained tag selects it. A known older tag is a partial release, even
+when every version exists. An unknown observation or a newer tag blocks the operation.
+
+The only registry mutation is publication of a missing version directly on `latest`.
+Invalid options and a dry run allow zero mutations. Repeating a completed line also allows
+zero mutations. Success of the publishing step requires a final observation of `L = W` from M6.
+This alone cannot establish provenance or what a consumer installed.

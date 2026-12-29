@@ -257,6 +257,68 @@
         {"field": "dependencies", "name": "diarium", "kind": "missing"},
         {"field": "devDependencies", "name": "diarium", "kind": "extra"}
       ]
+    },
+    {
+      "id": "ordinary-run", "rule": "S8",
+      "input": { "args": [] },
+      "expected": "observe"
+    },
+    {
+      "id": "pack-only", "rule": "S8",
+      "input": { "args": ["--dry-run"] },
+      "expected": "pack"
+    },
+    {
+      "id": "obsolete-promotion", "rule": "S8",
+      "input": { "args": ["--promote"] },
+      "expected": "reject"
+    },
+    {
+      "id": "conflicting-flags", "rule": "S8",
+      "input": { "args": ["--dry-run", "--promote"] },
+      "expected": "reject"
+    },
+    {
+      "id": "first-publish", "rule": "S8",
+      "input": { "args": [], "version": "0.1.0", "observation": { "state": "first", "tags": {} } },
+      "expected": "publish"
+    },
+    {
+      "id": "pending-publish", "rule": "S8",
+      "input": {
+        "args": [], "version": "1.0.0-rc.73",
+        "observation": { "state": "pending", "tags": {"latest": "1.0.0-rc.72"} }
+      },
+      "expected": "publish"
+    },
+    {
+      "id": "already-current", "rule": "S8",
+      "input": {
+        "args": [], "version": "1.0.0-rc.73",
+        "observation": { "state": "published", "tags": {"latest": "1.0.0-rc.73", "rc": "1.0.0-rc.68"} }
+      },
+      "expected": "skip"
+    },
+    {
+      "id": "retry-lag", "rule": "S8",
+      "input": {
+        "args": [], "version": "1.0.0-rc.73",
+        "observation": { "state": "published", "tags": {"latest": "1.0.0-rc.72"} }
+      },
+      "expected": "lagging"
+    },
+    {
+      "id": "newer-tag", "rule": "S8",
+      "input": {
+        "args": [], "version": "0.3.0",
+        "observation": { "state": "pending", "tags": {"latest": "0.3.1"} }
+      },
+      "expected": "reject"
+    },
+    {
+      "id": "unknown-publish", "rule": "S8",
+      "input": { "args": [], "version": "0.3.0", "observation": { "state": "unknown" } },
+      "expected": "reject"
     }
   ]
 }

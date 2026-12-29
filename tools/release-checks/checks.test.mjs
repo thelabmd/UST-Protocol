@@ -3,17 +3,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
-  siblingRangeDrift } from './policy.mjs';
+  siblingRangeDrift, publishAction } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const { vectors } = JSON.parse(read('vectors.json'));
 const rules = {
   S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume,
-  S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift,
+  S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift, S8: publishAction,
 };
 
 for (const { id, rule, input, expected } of vectors) {
@@ -204,6 +204,111 @@ function fixture(t) {
 }
 
 const drift = 'npm-drift-check', truth = 'version-truth-gate';
+
+// Use the real order and CLI with synthetic archives. The subprocess PATH
+// contains only the fixture directory, so no test can reach the system npm.
+function publisherFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'publish-check-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, 'node'));
+  // GNU tar launches gzip as a separate program when extracting a .tgz.
+  for (const cmd of ['tar', 'gzip']) symlinkSync('/usr/bin/' + cmd, join(bin, cmd));
+  writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  copyFileSync(new URL('npm-stub.cjs', import.meta.url), join(bin, 'npm'));
+  chmodSync(join(bin, 'npm'), 0o700);
+  mkdirSync(join(root, 'tools/release-checks'), { recursive: true });
+  for (const file of ['publish-line.mjs', 'release-checks/policy.mjs', 'release-checks/registry.mjs']) {
+    copyFileSync(new URL('../' + file, import.meta.url), join(root, 'tools', file));
+  }
+  const line = {};
+  for (const dir of JSON.parse(read('../../package.json')).workspaces) {
+    const { name, version } = JSON.parse(read('../../' + dir + '/package.json'));
+    line[name] = { version, exists: true, current: true };
+    const cwd = join(root, dir);
+    mkdirSync(join(cwd, 'package'), { recursive: true });
+    for (const path of [cwd, join(cwd, 'package')]) {
+      writeFileSync(join(path, 'package.json'), JSON.stringify({ name, version }));
+    }
+    writeFileSync(join(cwd, 'package/index.mjs'), 'export const ok = true;');
+    execFileSync('tar', ['-czf', 'fixture.tgz', 'package'], { cwd });
+  }
+  function run(...args) {
+    writeFileSync(join(bin, 'line.json'), JSON.stringify(line));
+    const log = join(bin, 'calls');
+    writeFileSync(log, '');
+    const r = spawnSync(process.execPath, ['tools/publish-line.mjs', ...args], {
+      cwd: root, encoding: 'utf8', timeout: 60_000,
+      env: { HOME: root, TMPDIR: root, PATH: bin },
+    });
+    assert.ifError(r.error);
+    Object.assign(line, JSON.parse(readFileSync(join(bin, 'line.json'), 'utf8')));
+    const calls = readFileSync(log, 'utf8').split('\n').filter(Boolean);
+    assert.ok(!calls.some((s) => s.startsWith('unexpected ')), calls.join('\n'));
+    return { status: r.status, out: r.stdout + r.stderr, calls, writes: calls.filter((s) => s.startsWith('publish-')) };
+  }
+  return { line, run };
+}
+
+test('publisher rejects obsolete and conflicting flags before npm and packs only on dry run', (t) => {
+  const { run, line } = publisherFixture(t);
+  for (const args of [['--promote'], ['--dry-run', '--promote'], ['--promote', '--dry-run'],
+    ['--dry-run', '--dry-run'], ['--dryrun'], ['--tag', 'next']]) {
+    const r = run(...args);
+    assert.equal(r.status, 1, r.out);
+    assert.deepEqual(r.calls, []);
+  }
+  const dry = run('--dry-run');
+  assert.equal(dry.status, 0, dry.out);
+  assert.deepEqual(dry.calls.sort(), Object.keys(line).map((n) => 'pack ' + n).sort());
+});
+
+test('publisher writes missing versions on latest in order, then repeats without writes', (t) => {
+  const { run, line } = publisherFixture(t);
+  const missing = ['ust-protocol', 'diarium', '@ust-protocol/cli'];
+  for (const n of missing) Object.assign(line[n], { exists: false, current: false });
+  const first = run();
+  assert.equal(first.status, 0, first.out);
+  assert.deepEqual(first.writes, missing.map((n) => 'publish-latest ' + n));
+  const retry = run();
+  assert.equal(retry.status, 0, retry.out);
+  assert.deepEqual(retry.writes, []);
+});
+
+test('publisher blocks on a lagging tag, a failed read or a tag that moves during publication', (t) => {
+  const { run, line } = publisherFixture(t);
+  line['ust-protocol'].current = false;
+  Object.assign(line.diarium, { exists: false, current: false });
+  const lag = run();
+  assert.equal(lag.status, 75, lag.out);
+  assert.deepEqual(lag.writes, []);
+  line['@ust-protocol/cli'].unknown = true;
+  const unknown = run();
+  assert.equal(unknown.status, 1, unknown.out);
+  assert.deepEqual(unknown.writes, []);
+  line['@ust-protocol/cli'].unknown = false;
+  line['ust-protocol'].current = true;
+  line.diarium.moveEarlierTag = 'ust-protocol';
+  const moved = run();
+  assert.equal(moved.status, 75, moved.out);
+  assert.match(moved.out, /ust-protocol@.*not confirmed on latest/);
+  assert.deepEqual(moved.writes, ['publish-latest diarium']);
+});
+
+test('read-back retries only reads and stops before publishing the next package', (t) => {
+  const { run, line } = publisherFixture(t);
+  Object.assign(line['ust-protocol'], { exists: false, current: false, keepOldTag: true });
+  Object.assign(line.diarium, { exists: false, current: false });
+  const result = run();
+  assert.equal(result.status, 75, result.out);
+  assert.deepEqual(result.writes, ['publish-latest ust-protocol']);
+  const reads = result.calls.slice(result.calls.indexOf(result.writes[0]) + 1);
+  assert.ok(reads.length > 2 && reads.every((s) => s === 'view ust-protocol'));
+  const retry = run();
+  assert.equal(retry.status, 75, retry.out);
+  assert.deepEqual(retry.writes, []);
+});
 
 // Exercise the real snapshot writer without sending any requests to GitHub.
 function bindings({ root, run, issueURL }) {

@@ -162,3 +162,17 @@ export function siblingRangeDrift({ names, manifest, entry }) {
   }
   return drift;
 }
+
+// S8. Parse the complete argument list before consulting the registry. A write
+// requires an observation from S1, including on a retry of the same line.
+export function publishAction({ args, version, observation }) {
+  if (!Array.isArray(args)) return 'reject';
+  if (args.length) return args.length === 1 && args[0] === '--dry-run' ? 'pack' : 'reject';
+  if (observation === undefined) return 'observe';
+  if (observation?.state === 'first') return 'publish';
+  const latest = observation?.tags?.latest;
+  if (!latest || !['published', 'pending'].includes(observation.state)) return 'reject';
+  const order = versionOrder(version, latest);
+  if (observation.state === 'pending') return order > 0 ? 'publish' : 'reject';
+  return order === 0 ? 'skip' : order > 0 ? 'lagging' : 'reject';
+}

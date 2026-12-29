@@ -1,48 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
-// @assurance 3 canfail:yes — reads each tarball before it is published; refuses on the first discrepancy
-//
-// PUBLISH THE RELEASE LINE — ten packages, topological order, one at a time.
-//
-// npm publish is IRREVERSIBLE: a version number can never be reused, so the check has to happen before the call
-// and not after it. Every package is packed, the tarball is OPENED, and three things are read out of it rather
-// than out of the manifest that produced it:
-//
-//   the version inside the tarball        — the thing a stranger installs, not the thing we meant to ship
-//   the module LOADS and its exports      — `package-contents` proves shape; this proves it runs
-//
-// What it deliberately does NOT check is content. A tarball is a SUBSET of the tracked tree, so a scan here can
-// find nothing a scan of the tree has not already had the chance to find — and the first draft of this file
-// carried a list of terms to look for, which is a list published by the act of looking. A check whose statement
-// of what it forbids is itself the disclosure belongs on the side that owns the secret, never here.
-//
-// ONE TAG, and the reason is a measurement. The tags were enumerated 2026-08-08 against every consumer in the
-// estate: not one reads `@rc` or `@next` — every dependent pins an exact `^1.0.0-rc.N` range, and the only code
-// mentioning the tags was the gate that checks them. A channel nobody reads is ceremony, and this one cost nine
-// manual commands per release because OIDC grants `publish` and NOT `dist-tag`: the second step could not be
-// automated at all, measured as E401 in CI and again locally.
-//
-// So the line publishes straight to `latest` and there is no promote. What that gives up is the window the two
-// steps existed to protect — for the couple of minutes a run takes, `latest` moves package by package. That is
-// invisible to every real consumer (they pin), and the publish order is TOPOLOGICAL, so a dependent is never
-// newer than the sibling version it declares — which is the only mixing that could break an install.
-//
-// Historical: published on the `rc` tag only. `latest` stays on the previous, known-good line until every package has landed
-// and been read back from the registry — so a failure halfway leaves consumers on a coherent set rather than on
-// a new core with old dependents. Moving the tags is step two, deliberately separate.
-//
-// 2FA: npm asks for a one-time password per publish. That is the owner's to give and is why this exists as a
-// script he runs rather than a call the assistant makes.
-
+// @assurance 3 canfail:yes — the order is explicit and the release tests intercept every npm invocation.
+// The workflow dispatches this script after the CI mirror has passed. Round 186
+// made latest the only maintained tag. The separate promotion step from #87
+// is retired. A registry write is irreversible even if the read-back fails.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { observe } from './release-checks/registry.mjs';
+import { PARTIAL_RELEASE, publishAction } from './release-checks/policy.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DRY = process.argv.includes('--dry-run');
-const PROMOTE = process.argv.includes('--promote');
+const args = process.argv.slice(2);
+const mode = publishAction({ args });
+if (mode === 'reject') {
+  console.error('Usage: node tools/publish-line.mjs [--dry-run]. No commands ran.');
+  process.exit(1);
+}
 
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
 // Topological: a dependent is never published before the sibling version it declares, or `npm i` resolves a
 // package whose dependency does not exist yet.
 const ORDER = [
@@ -54,138 +30,106 @@ const ORDER = [
   'packages/ust-ots-verify', 'packages/ust-rekor-verify', 'packages/diarium', 'packages/ust-operator',
   'packages/ust-cli',
 ];
+const line = ORDER.map((dir) => {
+  const cwd = join(ROOT, dir);
+  const { name, version } = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+  return { cwd, name, version };
+});
 
-const sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] });
-
-// Historical two-step releases needed a separate promotion. The current workflow
-// invokes the direct latest path below. It never requests this legacy mode.
-if (PROMOTE) {
-  const missing = [];
-  for (const dir of ORDER) {
-    const { name, version } = JSON.parse(readFileSync(join(ROOT, dir, 'package.json'), 'utf8'));
-    try {
-      const v = JSON.parse(sh('npm', ['view', `${name}@${version}`, 'version', '--json'], ROOT)).replace(/"/g, '');
-      if (v !== version) missing.push(`${name}: registry has ${v}`);
-    } catch { missing.push(`${name}@${version} is not on the registry`); }
-  }
-  if (missing.length) {
-    console.error('✗ refusing to promote — the line is not fully published:');
-    for (const m of missing) console.error('   · ' + m);
-    process.exit(1);
-  }
-  for (const dir of ORDER) {
-    const { name, version } = JSON.parse(readFileSync(join(ROOT, dir, 'package.json'), 'utf8'));
-    // Move exactly the tags this package ALREADY had. Inventing a tag here would change what `npm i <pkg>`
-    // resolves for a package that never used it, which is a consumer-visible change nobody asked for.
-    // `npm dist-tag ls` IGNORES --json and prints `tag: version` lines regardless — measured 2026-08-06, and
-    // JSON.parse died on the first character.
-    // CLOSED 2026-08-06 in 2054e72. The legacy path below reads tag names from each text line.
-    const tags = sh('npm', ['dist-tag', 'ls', name], ROOT)
-      .split('\n').map((l) => l.split(':')[0].trim()).filter(Boolean);
-    for (const t of tags) {
-      if (t === 'rc') continue;                       // already there from the publish
-      execFileSync('npm', ['dist-tag', 'add', `${name}@${version}`, t], { stdio: 'inherit' });
-    }
-    console.log(`   ✓ ${name}@${version} — tags now: ${tags.join(', ')}`);
-  }
-  console.log('\nLegacy promotion complete. Verify the registry and update the release heading in CHANGELOG.md.');
-  process.exit(0);
-}
-
-// A 404 here is an ANSWER — "not published" — not an error to propagate. Anything else (auth, network) must not
-// be swallowed into that answer, so only the 404 shape returns false and the rest throws.
-const alreadyPublished = (name, version) => {
-  try {
-    return JSON.parse(execFileSync('npm', ['view', `${name}@${version}`, 'version', '--json'],
-      { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'] })).trim() === version;
-  } catch (e) {
-    const out = String(e.stdout ?? '') + String(e.stderr ?? '');
-    if (/E404|No match found for version/.test(out)) return false;
-    throw e;
-  }
-};
-
-let published = 0;
-for (const dir of ORDER) {
-  const abs = join(ROOT, dir);
-  const pkg = JSON.parse(readFileSync(join(abs, 'package.json'), 'utf8'));
-  const { name, version } = pkg;
-  process.stdout.write(`\n── ${name}@${version}\n`);
-
-  // RESUMABLE. A version can never be republished, so a run that stops halfway must be re-runnable without
-  // failing on what already landed. Measured 2026-08-06: the first run published ust-protocol and then died on
-  // its own read-back, and a script that cannot be restarted turns a cosmetic defect into a manual recovery.
-  // CLOSED 2026-08-06 in the same session: the skip below made the run resumable and the whole line went out.
-  if (!DRY && alreadyPublished(name, version)) { console.log('   ⤼  already on the registry — skipping'); published++; continue; }
-
-  // 1. pack, then READ the tarball
-  const tgz = sh('npm', ['pack', '--silent'], abs).trim().split('\n').pop();
+// npm pack writes only into this invocation's temporary directory. A dry run
+// never needs a registry lookup, a publish hook or a tag operation.
+function checkPackage({ cwd, name, version }) {
   const work = mkdtempSync(join(tmpdir(), 'ustpub-'));
-  sh('tar', ['-xzf', join(abs, tgz), '-C', work]);
-  const inner = JSON.parse(readFileSync(join(work, 'package', 'package.json'), 'utf8'));
-
-  if (inner.version !== version) {
-    console.error(`   ✗ the tarball says ${inner.version}, the manifest says ${version} — refusing`);
-    process.exit(1);
-  }
-
-  // A package with siblings cannot be IMPORTED out of a bare extraction — there is no node_modules there — and
-  // treating that as a defect would refuse every dependent. So the check splits, and says which one it ran:
-  // a dependency-free package is LOADED (it runs), a dependent is PARSED (it is at least valid JavaScript).
-  // Naming the weaker check is the point; a run that silently downgrades its own assurance is the failure this
-  // whole file is written against.
-  const main = inner.main ?? 'index.mjs';
-  const mainPath = join(work, 'package', main);
-  const hasSiblings = Object.keys(inner.dependencies ?? {}).some((d) => d === 'ust-protocol' || d.startsWith('@ust-protocol/'));
-  if (!existsSync(mainPath)) {
-    console.log(`   ⓘ  no ${main} in the tarball (binary-only package) — neither check ran, and that is stated`);
-  } else if (hasSiblings) {
-    try {
-      execFileSync('node', ['--check', mainPath], { encoding: 'utf8' });
-      console.log(`   ok  PARSES (not loaded: depends on ${Object.keys(inner.dependencies).filter((d) => d.includes('ust')).join(', ')}, absent from a bare extraction)`);
-    } catch {
-      console.error(`   ✗ ${main} does not parse out of the tarball — refusing`);
-      process.exit(1);
+  const run = (cmd, argv) => execFileSync(cmd, argv, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  try {
+    const tgz = run('npm', ['pack', '--silent', '--ignore-scripts', '--pack-destination', work]).split('\n').pop();
+    run('tar', ['-xzf', join(work, tgz), '-C', work]);
+    const pkg = JSON.parse(readFileSync(join(work, 'package', 'package.json'), 'utf8'));
+    if (pkg.name !== name || pkg.version !== version) throw new Error('Unexpected package coordinate');
+    const main = join(work, 'package', pkg.main ?? 'index.mjs');
+    const siblings = Object.keys(pkg.dependencies ?? {}).some((d) => d === 'ust-protocol' || d.startsWith('@ust-protocol/'));
+    if (!existsSync(main)) {
+      if (pkg.main || !pkg.bin) throw new Error('Missing module entry');
+      console.log('   CLI only, no module to load');
+    } else if (siblings) {
+      // Sibling modules are absent from an isolated extraction.
+      run(process.execPath, ['--check', main]);
+      console.log('   Module parses, sibling imports require an installation');
+    } else {
+      const probe = 'import(process.argv[1]).then(m => console.log(Object.keys(m).length))';
+      const count = run(process.execPath, ['-e', probe, pathToFileURL(main).href]);
+      console.log('   Module loads, ' + count + ' exports');
     }
-  } else {
-    try {
-      const probe = execFileSync('node', ['-e', `import('${mainPath}').then(m=>console.log(Object.keys(m).length))`], { encoding: 'utf8' }).trim();
-      console.log(`   ok  LOADS · ${probe} export(s)`);
-    } catch {
-      console.error(`   ✗ ${main} does not load out of the tarball — refusing`);
-      process.exit(1);
-    }
+    const files = run('tar', ['-tzf', join(work, tgz)]).split('\n').filter(Boolean);
+    console.log('   ' + files.length + ' files');
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
-
-  const files = sh('tar', ['-tzf', join(abs, tgz)]).split('\n').filter(Boolean);
-  console.log(`   ok  ${files.length} file(s)`);
-
-  rmSync(work, { recursive: true, force: true });
-  rmSync(join(abs, tgz), { force: true });
-
-  if (DRY) { console.log('   (dry run — not published)'); continue; }
-
-  // Trusted publishing sets latest for each new version in dependency order.
-  execFileSync('npm', ['publish', '--tag', 'latest'], { cwd: abs, stdio: 'inherit' });
-
-  // 3. read it back from the REGISTRY, not from our own success — WITH BACKOFF. A publish returns before the
-  // version is queryable; the first run read immediately, got a 404 on a package it had just published, and
-  // reported failure for a success. Eventual consistency is a property of the registry, not a defect to assert
-  // against — but a read that never succeeds still is, so the retries are bounded and the failure is loud.
-  let landed = false;
-  for (const waitMs of [0, 2000, 4000, 8000, 15000]) {
-    if (waitMs) execFileSync('sleep', [String(waitMs / 1000)]);
-    if (alreadyPublished(name, version)) { landed = true; break; }
-  }
-  if (!landed) {
-    console.error(`   ✗ ${name}@${version} is not readable from the registry after ~29s.`);
-    console.error('     The publish may still have succeeded — CHECK before re-running, and note that a');
-    console.error('     re-run will skip it if it did.');
-    process.exit(1);
-  }
-  console.log(`   ✓ published and read back: ${name}@${version}`);
-  published++;
 }
 
-if (DRY) console.log('\nDry run complete. No versions were published.');
-else console.log(`\n${published}/${ORDER.length} target versions found on npm, including existing versions. Verify latest and provenance separately.`);
+function inspect(pkg) {
+  try {
+    const observation = observe(pkg);
+    const action = publishAction({ args, version: pkg.version, observation });
+    return { pkg, action, latest: observation.tags.latest };
+  } catch {
+    return { pkg, action: 'reject' };
+  }
+}
+
+// A stale tag is a measured partial release. Missing evidence and a rollback
+// attempt are hard failures, including when another package is merely lagging.
+function requireReady(observations, allowMissing = false) {
+  let partial = false, blocked = false;
+  for (const { pkg, action, latest } of observations) {
+    if (action === 'skip' || (allowMissing && action === 'publish')) continue;
+    if (action === 'lagging') partial = true;
+    else blocked = true;
+    console.error(`   ${pkg.name}@${pkg.version} not confirmed on latest (observed ${latest ?? 'unknown'}). Check the registry before retrying.`);
+  }
+  if (blocked || partial) process.exit(blocked ? 1 : PARTIAL_RELEASE);
+}
+
+const dry = mode === 'pack';
+if (!dry) requireReady(line.map(inspect), true);
+for (const pkg of line) {
+  const { cwd, name, version } = pkg;
+  console.log(`\n── ${name}@${version}`);
+  if (!dry) {
+    // Recheck each target in order. A previous attempt may have completed
+    // while the rest of the line was being observed.
+    const current = inspect(pkg);
+    requireReady([current], true);
+    if (current.action === 'skip') {
+      console.log('   Already available on latest, skipping');
+      continue;
+    }
+  }
+
+  try {
+    checkPackage(pkg);
+  } catch {
+    console.error(`   Cannot verify the packed contents of ${name}@${version}. Stopping before publication.`);
+    process.exit(1);
+  }
+  if (dry) continue;
+
+  execFileSync('npm', ['publish', '--tag', 'latest'], { cwd, stdio: 'inherit' });
+
+  // Give the registry time to serve the new version and tag. Only reads repeat.
+  let seen = inspect(pkg);
+  for (const seconds of [2, 4, 8, 15]) {
+    if (seen.action !== 'publish' && seen.action !== 'lagging') break;
+    execFileSync('sleep', [String(seconds)]);
+    seen = inspect(pkg);
+  }
+  requireReady([seen]);
+  console.log(`   Published and read back ${name}@${version} on latest`);
+}
+
+if (dry) {
+  console.log('\nDry run complete. No versions were published.');
+} else {
+  requireReady(line.map(inspect));
+  console.log(`\n${line.length}/${line.length} target versions confirmed on latest. Verify archives, provenance and a clean install separately.`);
+}

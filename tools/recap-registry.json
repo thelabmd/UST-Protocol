@@ -916,6 +916,10 @@
     {
       "round": 286,
       "no_recap": "Round 286 follows the lockfile control in #188. The issue stays open for verification and the closing report with its signed diary entry."
+    },
+    {
+      "round": 287,
+      "no_recap": "Round 287 follows the publisher controls in #189. The issue stays open for the release decision, delivery evidence and its closing report with the signed diary entry."
     }
   ]
 }
