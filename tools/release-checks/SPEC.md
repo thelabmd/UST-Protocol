@@ -95,6 +95,23 @@ version and its maintained tag back before proceeding. Allow bounded propagation
 repeating a write. Recheck the entire line at the end, including skipped packages. A rerun
 applies the same rules. The delivery report still requires S6.
 
+## S9. Review instructions and measurements
+
+Bind each command block in sections 3 and 4 of `docs/AUDIT.md` to its labelled source.
+The checkout path records the Git revision, installs the lock and runs the conformance,
+parity, live MCP and audit checks there. The stdio example must launch the MCP workspace
+binary. The separate archive path packs the core, MCP and web signer by manifest name
+on `latest` with lifecycle scripts disabled. Record the results of that invocation.
+
+Keep the current measurements in section 9. Count distinct names from `listTools()` and
+reject duplicate names. Each measured occurrence must have exactly one rule. Reject a
+missing or ambiguous claim and an unrecognised instruction even in `--write` mode.
+Rewrite only the matched quantities in section 9 after validating the sources.
+
+The optional MCP update notice reads only `latest` for its own scoped package. Recommend
+that same package pinned to the observed version only when it is newer. Remain silent on opt-out,
+unsupported versions and failed observations.
+
 ## Evidence
 
 | Model | Rule | Implementation in [policy.mjs](policy.mjs) | Fixed examples in [vectors.json](vectors.json) |
@@ -107,6 +124,7 @@ applies the same rules. The delivery report still requires S6.
 | [M6](MODEL.md#m6-delivery-evidence) | S6 | `deliveryState` | `dry-run`, `deferred-event`, `partial-release`, `stale-latest`, `unread-tracker`, `awaiting-evidence`, `missing-install`, `verified-delivery` |
 | [M7](MODEL.md#m7-workspace-dependency-records) | S7 | `siblingRangeDrift` | `matching-ranges`, `stale-range`, `missing-range`, `extra-range`, `moved-range` |
 | [M8](MODEL.md#m8-publication-and-retries) | S8 | `publishAction` | `ordinary-run`, `pack-only`, `obsolete-promotion`, `conflicting-flags`, `first-publish`, `pending-publish`, `already-current`, `retry-lag`, `newer-tag`, `unknown-publish` |
+| [M9](MODEL.md#m9-review-instructions-and-measurements) | S9 | `reviewCommand` | `review-checkout`, `review-tests`, `review-archives`, `retired-channel`, `local-server`, `different-artifact`, `unknown-source` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

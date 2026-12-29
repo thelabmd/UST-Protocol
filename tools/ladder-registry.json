@@ -2644,6 +2644,14 @@
       "code": "tools/release-checks/policy.mjs :: publishAction",
       "vector": "tools/release-checks/vectors.json :: retry-lag",
       "test": "tools/release-checks/checks.test.mjs :: Run the real publisher with an isolated npm substitute. Observe its commands, replay a lagging tag, and move an earlier tag before the final read."
+    },
+    {
+      "round": 288,
+      "math": "tools/release-checks/MODEL.md :: M9. Review instructions and measurements",
+      "spec": "tools/release-checks/SPEC.md :: S9. Review instructions and measurements",
+      "code": "tools/release-checks/policy.mjs :: reviewCommand",
+      "vector": "tools/release-checks/vectors.json :: different-artifact",
+      "test": "tools/release-checks/checks.test.mjs :: Run the real brief gate with a correct checkout count and a substituted command. Query the stdio server with isolated registry responses and compare all tool names."
     }
   ],
   "first_accounted_round": 76,

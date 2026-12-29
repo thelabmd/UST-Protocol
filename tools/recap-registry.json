@@ -920,6 +920,10 @@
     {
       "round": 287,
       "no_recap": "Round 287 follows the publisher controls in #189. The issue stays open for the release decision, delivery evidence and its closing report with the signed diary entry."
+    },
+    {
+      "round": 288,
+      "no_recap": "Round 288 implements the checkout and npm review paths in #190. A closing report and signed diary entry follow separately when the work is accepted."
     }
   ]
 }

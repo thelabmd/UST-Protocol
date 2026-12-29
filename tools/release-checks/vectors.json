@@ -319,6 +319,55 @@
       "id": "unknown-publish", "rule": "S8",
       "input": { "args": [], "version": "0.3.0", "observation": { "state": "unknown" } },
       "expected": "reject"
+    },
+    {
+      "id": "review-checkout", "rule": "S9",
+      "input": {
+        "source": "checkout",
+        "command": "git clone https://github.com/thelabmd/UST-Protocol.git\ncd UST-Protocol\ngit rev-parse HEAD\nnpm ci"
+      },
+      "expected": true
+    },
+    {
+      "id": "review-tests", "rule": "S9",
+      "input": {
+        "source": "tests",
+        "command": "npm test\nnpm run test:docs-parity\nnpm run test:mcp-live\nnode tools/audit-claims-gate.mjs"
+      },
+      "expected": true
+    },
+    {
+      "id": "review-archives", "rule": "S9",
+      "input": {
+        "source": "archives",
+        "names": ["ust-protocol", "@ust-protocol/mcp", "@ust-protocol/web-signer"],
+        "command": "npm pack --ignore-scripts --json ust-protocol@latest @ust-protocol/mcp@latest @ust-protocol/web-signer@latest"
+      },
+      "expected": true
+    },
+    {
+      "id": "retired-channel", "rule": "S9",
+      "input": {
+        "source": "archives",
+        "names": ["ust-protocol", "@ust-protocol/mcp", "@ust-protocol/web-signer"],
+        "command": "npm pack --ignore-scripts --json ust-protocol@rc @ust-protocol/mcp@latest @ust-protocol/web-signer@latest"
+      },
+      "expected": false
+    },
+    {
+      "id": "local-server", "rule": "S9",
+      "input": { "source": "stdio", "binary": "packages/ust-mcp/server.mjs", "command": "node packages/ust-mcp/server.mjs" },
+      "expected": true
+    },
+    {
+      "id": "different-artifact", "rule": "S9",
+      "input": { "source": "stdio", "binary": "packages/ust-mcp/server.mjs", "command": "npx -y @ust-protocol/mcp@latest" },
+      "expected": false
+    },
+    {
+      "id": "unknown-source", "rule": "S9",
+      "input": { "source": "other", "command": "npm test" },
+      "expected": false
     }
   ]
 }

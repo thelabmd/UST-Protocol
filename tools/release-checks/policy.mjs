@@ -176,3 +176,22 @@ export function publishAction({ args, version, observation }) {
   if (observation.state === 'pending') return order > 0 ? 'publish' : 'reject';
   return order === 0 ? 'skip' : order > 0 ? 'lagging' : 'reject';
 }
+
+// S9. A number measured in a checkout only applies to that checkout. Check the
+// source selected by each instruction independently of the measured numbers.
+export function reviewCommand({ source, command, names, binary }) {
+  switch (source) {
+    case 'checkout':
+      return command === `git clone https://github.com/${repo}.git\ncd ${repo.split('/')[1]}\ngit rev-parse HEAD\nnpm ci`;
+    case 'tests':
+      return command === 'npm test\nnpm run test:docs-parity\nnpm run test:mcp-live\nnode tools/audit-claims-gate.mjs';
+    case 'archives':
+      return Array.isArray(names) && names.length === 3 && new Set(names).size === 3 &&
+        names.every((n) => typeof n === 'string' && n.length > 0) &&
+        command === 'npm pack --ignore-scripts --json ' + names.map((n) => n + '@latest').join(' ');
+    case 'stdio':
+      return typeof binary === 'string' && binary.length > 0 && command === 'node ' + binary;
+    default:
+      return false;
+  }
+}

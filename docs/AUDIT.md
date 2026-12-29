@@ -27,7 +27,7 @@ We have already done extensive **self**-review (§6). We are buying the thing se
 
 **IN scope**
 - The protocol specification: `spec/UST-1.0.md`.
-- The reference verifier + producer: `ust-protocol` (npm) — canon, hashing, signing, LIGHT/HIGH/TOP verify.
+- The reference verifier and producer in `packages/ust-protocol/` — canon, hashing, signing, LIGHT/HIGH/TOP verify.
 - The conformance vectors: `vectors/conformance-vectors.json`.
 - The agent surface: `@ust-protocol/mcp` (thin MCP wrapper over `ust-protocol`; audit the exposure, not new crypto).
 
@@ -35,31 +35,51 @@ We have already done extensive **self**-review (§6). We are buying the thing se
 - **Data correctness** — UST proves _fixation, not truth_; a publisher may sign a wrong reading. Not a flaw.
 - The **substrate's** own security (e.g. Bitcoin/OpenTimestamps) — trusted as an external anchor.
 - The **operator's key custody** (genesis ceremony, HSM) — an operational concern, not the protocol.
-- `@ust-protocol/operator` (operator toolkit, unpublished), noosphere business logic/pricing, and any web/frontend pentest.
+- The operator toolkit (`@ust-protocol/operator`), noosphere business logic/pricing, and any web/frontend pentest.
 
 ## 3. Where to get everything
 
+**Checkout**
+
+```sh
+git clone https://github.com/thelabmd/UST-Protocol.git
+cd UST-Protocol
+git rev-parse HEAD
+npm ci
 ```
-npm     npm i ust-protocol@rc          # the reference verifier + producer (Apache-2.0, zero-dep, node:crypto)
-        npx -y @ust-protocol/mcp@rc   # the MCP server (29 tools)
-        npm i @ust-protocol/web-signer@rc  # the WebCrypto browser signer (producer side)
-git     github.com/thelabmd/UST-Protocol   # monorepo — everything below in one clone
-          spec/UST-1.0.md              # the normative specification (this is the source of truth)
-          vectors/conformance-vectors.json   # deterministic test vectors (26; the runner adds behavioral checks — 56 total)
-          packages/ust-protocol/       # reference impl + its conformance runner
-          examples/                    # sample docs (valid + tampered) + verify recipes
-web     verify.ustprotocol.com # in-browser verifier (client-side) + llms.txt (machine instructions)
+
+Record the printed commit ID. Use `docs/AUDIT.md` at that commit for the [measurements in §9](#9-what-we-have-already-done-so-you-go-deeper-not-sideways).
+To repeat a review, check out the recorded commit before installing. The branch and the hosted brief can move.
+
+The checkout includes the independent WebCrypto verifier in `docs/ust-verify.mjs`, sample documents in
+`examples/` and machine instructions in `docs/llms.txt`. The [browser verifier](https://verify.ustprotocol.com/)
+is a live deployment. The full red-team dossier is available on request.
+
+**Published archives**
+
+```sh
+npm pack --ignore-scripts --json ust-protocol@latest @ust-protocol/mcp@latest @ust-protocol/web-signer@latest
 ```
-On request (kept out of the public repo): the **second, clean-room implementation** (`ust-verify-web`, WebCrypto,
-written from the spec without importing `ust-protocol`) and the **red-team dossier** (the six passes below, in full).
+
+Run this separate check in an empty directory. Save the archives, the time and the JSON output with each
+package's exact version and integrity. The maintained tag `latest` can move independently for each package.
+During a pending release the published MCP server can expose fewer tools. Measure those archives separately.
 
 ## 4. How to test
 
+**Checkout tests**
+
+```sh
+npm test
+npm run test:docs-parity
+npm run test:mcp-live
+node tools/audit-claims-gate.mjs
 ```
-git clone github.com/thelabmd/UST-Protocol && cd UST-Protocol && npm install
-npm test                               # runs ust-protocol against all conformance vectors
-```
-- **Cross-examine two implementations.** Run `ust-protocol` and the clean-room `ust-verify-web` against the same
+
+Run these commands at the root of the recorded checkout. They exercise conformance, compare both verifiers,
+query the workspace MCP server over stdio and check the figures in this brief.
+
+- **Cross-examine two implementations.** Run `ust-protocol` and the clean-room `docs/ust-verify.mjs` against the same
   vectors. Any divergence is a finding. Best of all: **write your own third implementation** from the spec —
   three independent impls agreeing (or not) on the vectors is the strongest signal either way.
 - **Forge attempts.** Try to construct a document that verifies but should not (or fails but should not). Try to
@@ -179,15 +199,18 @@ residual risk, and what would you require before a `1.0.0` final tag?
 
 ## 9. What we have already done (so you go deeper, not sideways)
 
+The measurements below describe the checkout recorded in §3.
+
+- **29 MCP tools** registered by `packages/ust-mcp/index.mjs` and served by the workspace binary.
 - **Six adversarial red-team passes** on the v1.0 final form + four on the v0.29 predecessor — all self-review.
 - **275 deterministic conformance vectors** plus a behavioral conformance runner (**1083 registered checks**), and the reference impl passes them (one known note: duplicate-key
   rejection needs a raw-bytes JSON parser — `JSON.parse` collapses dups — a harness limitation, not an impl flaw).
-- **Two independent implementations** (`ust-protocol` node + a clean-room WebCrypto verifier in `docs/`) run
+- **Two independent implementations** (`ust-protocol` on Node.js and the WebCrypto verifier in `docs/ust-verify.mjs`) run
   side by side on every case of the parity suite and must agree on the verdict, including the tier: **13 cases,
-  0 divergences** as of rev64. The previous wording claimed 32/32; that number came from an older harness and no
+  0 divergences**. The previous wording claimed 32/32. That number came from an older harness and no
   longer corresponded to anything this tree runs, so it is replaced by what `npm run test:docs-parity` prints
   today. A count of independent agreements is the one number an auditor weighs most, and it was overstated.
-- **285 recorded rounds** in `CHANGELOG.md`, carrying the reference-checker from `rev3` to `rev94`. The adversarial
+- **286 recorded rounds** in `CHANGELOG.md`, carrying the reference-checker from `rev3` to `rev94`. The adversarial
   ones are folded in STRUCTURALLY rather than patched: each round that found something states the MECHANISM, not
   the instance, and closes it with a check that fails on the next instance of the same class. The round count and
   the revision range are both measurable from this tree; "how adversarial" is a judgement and is left to you.

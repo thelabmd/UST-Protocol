@@ -24,7 +24,10 @@
 // every day the 32/32 stood.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listTools } from '../packages/ust-mcp/index.mjs';
+import { reviewCommand } from './release-checks/policy.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const U = (p) => readFileSync(ROOT + p, 'utf8');
@@ -34,15 +37,60 @@ let pass = 0;
 const check = (ok, msg) => { if (ok) pass++; else fail.push(msg); };
 
 const DOC = U('docs/AUDIT.md');
-const START = DOC.indexOf('## 9. What we have already done');
-check(START >= 0, 'the "what we have already done" section was not found in docs/AUDIT.md — the gate has no domain and would pass vacuously');
-const SECTION = START < 0 ? '' : DOC.slice(START, DOC.indexOf('\n## ', START + 4) < 0 ? DOC.length : DOC.indexOf('\n## ', START + 4));
+const write = process.argv.includes('--write');
+function section(number) {
+  const headings = [...DOC.matchAll(/^## (.+)$/gm)].filter((m) => m[1].startsWith(number + '. '));
+  check(headings.length === 1, `expected exactly one section ${number} in docs/AUDIT.md`);
+  const start = headings[0]?.index ?? DOC.length;
+  const end = DOC.indexOf('\n## ', start);
+  return { start, text: DOC.slice(start, end < 0 ? DOC.length : end) };
+}
+const { start: START, text: SECTION } = section(9);
+
+// S9. A valid local count can still accompany a command that obtains a different
+// artifact. Check what the reviewer would select, without executing document text.
+const manifest = (dir) => JSON.parse(U(`packages/${dir}/package.json`));
+const mcp = manifest('ust-mcp');
+const names = [manifest('ust-protocol').name, mcp.name, manifest('ust-web-signer').name];
+const binary = posix.join('packages/ust-mcp', mcp.bin['ust-mcp']);
+const server = U(binary);
+const launch = [...server.matchAll(/^\/\/ From the checkout root after `npm ci`, run `([^`]+)`\.$/gm)];
+check(launch.length === 1 && reviewCommand({ source: 'stdio', command: launch[0][1], binary }),
+  'the packaged MCP example must launch the workspace binary from the checkout');
+check(!/^\/\/.*(?:\bnpx\b|\bust-mcp@|\bnpm (?:i|install|exec)\b)/m.test(server),
+  'the MCP server comment contains another installation instruction');
+
+function instructions(number, routes) {
+  const { text } = section(number);
+  const block = /^\*\*([^*\n]+)\*\*\n\n```sh\n([^`]+)\n```$/gm;
+  const found = [...text.matchAll(block)];
+  check(found.length === routes.length, `unexpected command blocks in section ${number}`);
+  for (const [i, [label, source]] of routes.entries()) {
+    check(found[i]?.[1] === label && reviewCommand({ source, command: found[i][2], names }),
+      `section ${number} must give the ${source} commands under "${label}"`);
+  }
+  const prose = text.replace(block, '');
+  check(!/```|\bnpx\b|\bnpm\s+(?:ci|i|install|pack|test|exec|run|view)\b|@(?:rc|latest|next)\b/i.test(prose),
+    `untracked package instruction in section ${number}`);
+  check(!/\b\d[\d,]*\s+(?:\w+\s+){0,2}(?:tools|checks|vectors|total)\b|(?:tools|checks|vectors)\s*\(\d/i.test(prose),
+    `put measured figures in section 9 only, found another in section ${number}`);
+}
+instructions(3, [['Checkout', 'checkout'], ['Published archives', 'archives']]);
+instructions(4, [['Checkout tests', 'tests']]);
+const scope = section(2).text;
+check(scope.includes('`' + manifest('ust-operator').name + '`') && !/\bunpublished\b/i.test(scope),
+  'identify the operator toolkit by package name without a publication status in the scope');
+check(SECTION.includes('The measurements below describe the checkout recorded in §3.'),
+  'section 9 must identify the checkout measured in the brief');
 
 // ── the MEASURED values, each read from the artifact the claim describes
 const vectors = JSON.parse(U('vectors/conformance-vectors.json')).vectors.length;
 const checksFile = JSON.parse(U('vectors/conformance-checks.json'));
 const checks = (checksFile.checks ?? checksFile).length;
-const tools = new Set([...U('packages/ust-mcp/index.mjs').matchAll(/name: '(ust_\w+)'/g)].map((m) => m[1])).size;
+const registered = listTools().map((tool) => tool.name);
+const tools = new Set(registered).size;
+check(tools === registered.length && registered.every((n) => typeof n === 'string' && n.length > 0),
+  'MCP tool names must be distinct and nonempty');
 const revision = Number(/revision:\s*(\d+)/.exec(U('packages/ust-protocol/index.mjs'))?.[1]);
 const rounds = new Set([...U('CHANGELOG.md').matchAll(/^\| .*? \| (\d+) \| /gm)].map((m) => Number(m[1]))).size;
 // the parity suite decides its own case count by RUNNING — a claim about two implementations agreeing is worth
@@ -58,55 +106,32 @@ check(parity > 0, 'the parity suite produced no comparable case — the cross-im
 const RULES = [
   { what: 'conformance vectors', rx: /\*\*(\d+) deterministic conformance vectors\*\*/, is: vectors, from: 'vectors/conformance-vectors.json' },
   { what: 'registered checks', rx: /\*\*(\d+) registered checks\*\*/, is: checks, from: 'vectors/conformance-checks.json' },
-  { what: 'MCP tools', wholeDoc: true, rx: /the MCP server \((\d+) tools\)/, is: tools, from: "packages/ust-mcp/index.mjs — the server's registered tool names" },
+  { what: 'MCP tools', rx: /\*\*(\d+) MCP tools\*\*/, is: tools, from: 'listTools() in packages/ust-mcp/index.mjs' },
   { what: 'cross-implementation cases', rx: /\*\*(\d+) cases,\s*\n?\s*0 divergences\*\*/, is: parity, from: 'a live run of the parity suite' },
   { what: 'recorded rounds', rx: /\*\*(\d+) recorded rounds\*\*/, is: rounds, from: 'the round column of every version line in CHANGELOG.md' },
   { what: 'checker revision', rx: /from `rev3` to `rev(\d+)`/, is: revision, from: 'VERSION.revision in packages/ust-protocol/index.mjs' },
 ];
 
-const claimed = new Set();
+// Track positions, since two unrelated claims can share a number. Only the
+// captured quantity inside this section can be rewritten, even for "rev3".
+const claimed = new Set(), edits = [];
 for (const r of RULES) {
-  const m = r.rx.exec(r.wholeDoc ? DOC : SECTION);
-  check(!!m, `the ${r.what} claim was not found in the section — a claim that stopped matching is a claim that stopped being checked`);
-  if (!m) continue;
-  claimed.add(m[1]);
-  check(Number(m[1]) === r.is,
-    `docs/AUDIT.md claims ${m[1]} ${r.what} and this tree has ${r.is} (${r.from}). An auditor weighs this document to decide how much scrutiny the work has already had — a number that no longer holds misrepresents that, whichever direction it is wrong in.`);
+  const matches = [...SECTION.matchAll(new RegExp(r.rx.source, 'gd'))];
+  check(matches.length === 1, `expected exactly one ${r.what} claim in section 9, found ${matches.length}`);
+  if (matches.length !== 1) continue;
+  const [m] = matches;
+  claimed.add(m.index);
+  if (m[1] === String(r.is)) { pass++; continue; }
+  const [start, end] = m.indices[1];
+  edits.push({ start: START + start, end: START + end, value: String(r.is) });
+  if (!write) check(false, `docs/AUDIT.md claims ${m[1]} ${r.what}, measured ${r.is} from ${r.from}`);
 }
 
-// ── EVERY bolded number in the section must be owned by a rule. Without this the gate checks the claims it happens
-// to know and passes for any claim added beside them, which is how `32/32` survived.
+// Every bolded quantity must be covered at its own position. Versions and
+// section numbers are identifiers. The parity rule owns its zero divergences.
 for (const m of SECTION.matchAll(/\*\*([^*]+)\*\*/g)) {
-  // a VERSION is not a claimed quantity: `v1.0`, `v0.29`, `rc.41`, `§11.3` all carry digits and measure nothing.
-  // The first pass read `0` out of "v1.0" and reported the sentence as an unchecked claim — the extractor was
-  // wider than its domain, which is the defect this gate exists to catch, met while building it.
   const text = m[1].replace(/\b[vr]?\d+\.\d[\d.]*/g, '').replace(/§[\d.]+/g, '');
-  const num = /\b(\d[\d,]*)\b/.exec(text);
-  if (!num) continue;
-  const n = num[1];
-  if (claimed.has(n)) continue;
-  check(false, `docs/AUDIT.md claims "${m[1].trim().slice(0, 60)}" and no rule in this gate measures the number ${n} — add one, or the claim is unchecked. Every number in this section is read as evidence.`);
-}
-
-// ── `--write` REWRITES the claims to the measured values, and CI runs that followed by `git diff --exit-code`.
-// A round count moves every round: held by hand it would break the build on every commit and be "fixed" by typing a
-// new number, which is the habit this gate exists to end. Derived and diffed, the number cannot be wrong and cannot
-// be a chore — the same shape the package version already uses. The comparison legs above still run, so a claim that
-// no rule owns fails rather than being silently rewritten.
-if (process.argv.includes('--write')) {
-  let out = DOC, rewrote = 0;
-  for (const r of RULES) {
-    const src = r.wholeDoc ? out : out.slice(START);
-    const m = r.rx.exec(src);
-    if (!m || Number(m[1]) === r.is) continue;
-    const fixed = m[0].replace(m[1], String(r.is));
-    out = out.replace(m[0], fixed);
-    rewrote++;
-    console.log(`  ↻ ${r.what}: ${m[1]} → ${r.is}`);
-  }
-  if (rewrote) writeFileSync(ROOT + 'docs/AUDIT.md', out);
-  console.log(`  ✓ audit claims written from measurement (${rewrote} updated)`);
-  process.exit(0);
+  if (/\b\d/.test(text)) check(claimed.has(m.index), 'unmeasured numeric claim in section 9');
 }
 
 // ── each leg must be able to FAIL
@@ -114,6 +139,15 @@ check(vectors > 10 && checks > 100 && tools > 5 && rounds > 10, 'a measured doma
 check(!/\*\*32\/32/.test(SECTION), 'the 32/32 cross-implementation claim is back in the section, and no runner in this tree produces it');
 check(Number.isInteger(revision) && revision > 0, 'the checker revision could not be read — the range claim would compare against NaN, which equals nothing and fails silently');
 
+// A failed source check must leave the entire document untouched. Apply edits
+// from the end so earlier positions stay valid even when a count grows.
+if (write && !fail.length) {
+  let out = DOC;
+  for (const { start, end, value } of edits.reverse()) out = out.slice(0, start) + value + out.slice(end);
+  if (edits.length) writeFileSync(ROOT + 'docs/AUDIT.md', out);
+  console.log(`  ✓ audit claims written from measurement (${edits.length} updated)`);
+}
+
 console.log(`\n  audit claims   PASS ${pass}   FAIL ${fail.length}   (${RULES.length} claims owned · ${vectors} vectors · ${checks} checks · ${tools} tools · ${parity} parity cases · ${rounds} rounds · rev${revision})`);
 if (fail.length) { fail.forEach((f) => console.log('    ✗ ' + f)); process.exit(1); }
-console.log('  ✓ every number in the audit invitation is the number this tree produces');
+console.log('  ✓ the review paths and measured checkout claims agree');

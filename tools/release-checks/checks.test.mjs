@@ -6,14 +6,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { listTools } from '../../packages/ust-mcp/index.mjs';
 import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
-  siblingRangeDrift, publishAction } from './policy.mjs';
+  siblingRangeDrift, publishAction, reviewCommand } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const { vectors } = JSON.parse(read('vectors.json'));
 const rules = {
   S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume,
-  S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift, S8: publishAction,
+  S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift, S8: publishAction, S9: reviewCommand,
 };
 
 for (const { id, rule, input, expected } of vectors) {
@@ -634,4 +635,131 @@ test('recovery distinguishes a measured mid-release gap from an incomplete read 
   assert.doesNotMatch(allowed.out, /Every local workflow check passed/);
   reply['run test:version-truth'] = { status: 1, raw: 'unverified' };
   assert.equal(run('run-ci-locally', '--resume').status, 1);
+});
+
+// Run the real gate on private copies of both instruction surfaces. Read-only
+// references keep the registry and the independent parity run identical to CI.
+function reviewFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'ust-brief-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const resolve = (path) => new URL('../../' + path, import.meta.url);
+  const gate = 'tools/audit-claims-gate.mjs', brief = 'docs/AUDIT.md', entry = 'packages/ust-mcp/server.mjs';
+  const paths = [gate, brief, entry, 'tools/release-checks/policy.mjs', 'packages/ust-mcp/package.json'];
+  for (const path of paths) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    copyFileSync(resolve(path), join(root, path));
+  }
+  for (const path of ['CHANGELOG.md', 'vectors', 'tools/docs-verifier-parity.mjs',
+    'packages/ust-mcp/index.mjs', 'packages/ust-protocol', 'packages/ust-web-signer', 'packages/ust-operator']) {
+    symlinkSync(resolve(path), join(root, path));
+  }
+  const doc = read('../../' + brief), server = read('../../' + entry);
+  function run(text, write = false, source = server) {
+    writeFileSync(join(root, brief), text);
+    writeFileSync(join(root, entry), source);
+    const p = spawnSync(process.execPath, [gate, ...(write ? ['--write'] : [])], {
+      cwd: root, encoding: 'utf8', env: { HOME: root, TMPDIR: root, CI: 'true' }, timeout: 30000,
+    });
+    assert.ifError(p.error);
+    return { status: p.status, output: p.stdout, text: readFileSync(join(root, brief), 'utf8') };
+  }
+  return { doc, server, run };
+}
+
+test('review instructions must select the measured checkout even when its tool count is correct', (t) => {
+  const { doc, server, run } = reviewFixture(t);
+  const good = run(doc);
+  assert.equal(good.status, 0, good.output);
+  const controls = [
+    ['git rev-parse HEAD', 'git branch --show-current', /checkout commands/],
+    ['npm ci', 'npm install', /checkout commands/],
+    ['npm run test:mcp-live', 'npx -y @ust-protocol/mcp@latest', /tests commands/],
+    ['ust-protocol@latest', 'ust-protocol@rc', /archives commands/],
+    ['@ust-protocol/mcp@latest', '@ust-protocol/mcp@rc', /archives commands/],
+    ['@ust-protocol/web-signer@latest', '@ust-protocol/web-signer@rc', /archives commands/],
+    ['**Checkout**', '**Checkout**\n\nUse `npx -y ust-mcp@rc`.', /untracked package instruction/],
+    ['**Published archives**', 'Vectors (26), 56 checks.\n\n**Published archives**', /measured figures/],
+    ['`@ust-protocol/operator`', '`@ust-protocol/operator`, unpublished', /operator toolkit/],
+  ];
+  for (const [from, to, reason] of controls) {
+    const changed = doc.replace(from, to);
+    assert.notEqual(changed, doc);
+    const result = run(changed, true);
+    assert.equal(result.status, 1, from);
+    assert.match(result.output, reason);
+    assert.equal(result.text, changed);
+  }
+  const bad = run(doc, false, server.replace('node packages/ust-mcp/server.mjs', 'npx ust-mcp@rc'));
+  assert.equal(bad.status, 1);
+  assert.match(bad.output, /packaged MCP example/);
+});
+
+test('review measurements have unique positions and only measured quantities can be regenerated', (t) => {
+  const { doc, run } = reviewFixture(t);
+  const claim = doc.match(/\*\*(\d+) MCP tools\*\*/);
+  assert.ok(claim);
+  const wrong = doc.replace(claim[0], '**1 MCP tools**');
+  assert.equal(run(wrong).status, 1);
+  const fixed = run(wrong, true);
+  assert.equal(fixed.status, 0, fixed.output);
+  assert.equal(fixed.text, doc);
+  for (const line of [claim[0], `**${claim[1]} unsupported findings**`]) {
+    const invalid = wrong.replace('**1 MCP tools**', '$&\n' + line);
+    const result = run(invalid, true);
+    assert.equal(result.status, 1);
+    assert.match(result.output, /exactly one MCP tools|unmeasured numeric claim/);
+    assert.equal(result.text, invalid);
+  }
+  const unowned = doc.replace(claim[0], `$&\n**${claim[1]} other tools**`);
+  assert.equal(run(unowned).status, 1);
+});
+
+// Exercise the packaged entry point. Replace fetch before importing it, so even
+// the real update path runs without contacting npm or changing an installation.
+test('MCP reports the checkout tools and suggests only its own observed latest version', () => {
+  const { name, version } = JSON.parse(read('../../packages/ust-mcp/package.json'));
+  const major = Number(version.split('.')[0]);
+  const next = `${major + 1}.0.0-rc.12`, other = `${major + 2}.0.0`;
+  const request = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+      protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'review', version: '1' },
+    } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  ].map((v) => JSON.stringify(v) + '\n').join('');
+  function probe(tags, env = {}, ok = true) {
+    const script = `
+      globalThis.fetch = async (url) => {
+        console.error('observed ' + url);
+        const answer = ${JSON.stringify(tags)};
+        if (answer === null) throw new Error('offline');
+        return { ok: ${ok}, json: async () => answer };
+      };
+      await import('./server.mjs');`;
+    const p = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+      cwd: new URL('../../packages/ust-mcp/', import.meta.url), input: request, encoding: 'utf8', env, timeout: 15000,
+    });
+    assert.ifError(p.error);
+    assert.equal(p.status, 0);
+    const replies = p.stdout.trim().split('\n').map((line) => JSON.parse(line));
+    assert.equal(replies.find((r) => r.id === 1)?.result?.serverInfo?.version, version);
+    const names = (tools) => tools.map(({ name }) => name).sort();
+    assert.deepEqual(names(replies.find((r) => r.id === 2).result.tools), names(listTools()));
+    const reads = [...p.stderr.matchAll(/^observed (.+)$/gm)].map((m) => m[1]);
+    assert.deepEqual(reads, env.CI || env.NO_UPDATE_CHECK ? [] : [
+      'https://registry.npmjs.org/-/package/@ust-protocol%2Fmcp/dist-tags',
+    ]);
+    return p.stderr.split('\n').filter((s) => /update available|npm i/.test(s));
+  }
+  const notice = probe({ latest: next, rc: other, next: other });
+  assert.equal(notice.length, 1);
+  assert.ok(notice[0].includes(`${name} update available: ${version} → ${next}`));
+  assert.ok(notice[0].endsWith(`(run: npm i -g ${name}@${next})`));
+  for (const tags of [{ latest: version, rc: other }, { rc: other }, { latest: '0.0.1' },
+    { latest: next + ' extra' }, { latest: [next] }, { latest: '0' + next }, null]) {
+    assert.deepEqual(probe(tags), []);
+  }
+  assert.deepEqual(probe({ latest: next }, {}, false), []);
+  assert.deepEqual(probe({ latest: next }, { NO_UPDATE_CHECK: '1' }), []);
+  assert.deepEqual(probe({ latest: next }, { CI: 'true' }), []);
 });

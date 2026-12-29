@@ -86,3 +86,16 @@ The only registry mutation is publication of a missing version directly on `late
 Invalid options and a dry run allow zero mutations. Repeating a completed line also allows
 zero mutations. Success of the publishing step requires a final observation of `L = W` from M6.
 This alone cannot establish provenance or what a consumer installed.
+
+## M9. Review instructions and measurements
+
+Let C be a clean checkout at a recorded Git commit and A(p, t) the archive obtained for
+package p through npm's maintained tag at time t. A measurement is a pair (source, value).
+For a claim about C, the instructions must select C and the measured value must agree.
+Equality of counts alone does not establish equality of sources. Even a matching package
+version does not identify a Git checkout.
+
+In particular, let T(C) be the set of names returned by the checkout's MCP registry. Its
+cardinality belongs to C. A reviewer can independently capture the version and integrity
+of each A(p, t), including while a release is pending. No checkout count follows from
+that observation. A notice about a newer MCP release also belongs to this second path.
