@@ -204,6 +204,8 @@ jobs:
         run: node tools/types-integrity-gate.mjs
       - name: lockfile record (the lock's account of our OWN packages matches the manifests)
         run: node tools/lockfile-record-gate.mjs
+      - name: npm release controls (registry evidence, coverage, history and recovery)
+        run: node --test tools/release-checks/checks.test.mjs
       - name: npm-drift gate (a published version is immutable)
         run: node tools/npm-drift-check.mjs
       - name: CHANGELOG rev-ladder gate (a checker rev bump records itself)
@@ -216,7 +218,7 @@ jobs:
         run: npm run test:offline
       - name: unbounded index (an external counter has no ceiling we may assume)
         run: npm run test:unbounded-index
-      - name: version truth (a version traces to a round; a capability gap may not widen)
+      - name: version truth (reported coverage, release differences and version history)
         run: npm run test:version-truth
       - name: types parity (a declaration may not describe a source that no longer exists)
         run: npm run test:types-parity

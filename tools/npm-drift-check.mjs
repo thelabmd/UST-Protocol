@@ -7,51 +7,62 @@
 // published tarball and byte-diff every packaged file against the repo. Any difference ⇒ exit 1 with the rule:
 // bump the version IN THE SAME COMMIT as the code change. An unpublished version is fine — that is the honest
 // "repo is ahead, publish pending" state, visible as repo-version > npm-latest instead of invisible drift.
-import { execSync } from 'node:child_process';
-import { readFileSync, readdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { observe, inspectArchive } from './release-checks/registry.mjs';
+import { PARTIAL_RELEASE, versionOrder } from './release-checks/policy.mjs';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const workspaces = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces;
-let drift = 0, checked = 0, ahead = 0;
-const pubState = new Map();   // name -> published?  (round 77: the version LINE's marker is checked against this, not hand-maintained)
+const pubState = new Map();
+let blockers = 0, partial = 0, checked = 0, pending = 0, unknown = 0, unknownTags = 0;
+function fail(message, recoverable = false) {
+  if (recoverable) partial++;
+  else blockers++;
+  console.error('  ✗ ' + message);
+}
 
-const walk = (dir, base = '') => readdirSync(dir).flatMap((f) => {
-  const p = join(dir, f), rel = base ? base + '/' + f : f;
-  return statSync(p).isDirectory() ? walk(p, rel) : [rel];
-});
+function walk(dir, base = '') {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((f) => {
+    const rel = join(base, f.name);
+    if (f.isDirectory()) return walk(join(dir, f.name), rel);
+    if (!f.isFile()) throw new Error('Unsupported archive entry');
+    return [rel];
+  });
+}
 
 for (const ws of workspaces) {
   const pkg = JSON.parse(readFileSync(join(root, ws, 'package.json'), 'utf8'));
-  const spec = `${pkg.name}@${pkg.version}`;
-  let published = false;
-  try { published = execSync(`npm view ${spec} version`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === pkg.version; } catch { /* 404 ⇒ not published */ }
-  pubState.set(pkg.name, { published, version: pkg.version });
-  if (!published) { ahead++; console.log(`  → ${spec}: not on npm — repo is ahead (publish pending), nothing to drift against`); continue; }
-  checked++;
-  const tmp = mkdtempSync(join(tmpdir(), 'ust-drift-'));
+  const spec = pkg.name + '@' + pkg.version;
+  let observed;
+  try { observed = observe(pkg); }
+  catch {
+    unknown++;
+    fail(ws + ': registry result unknown. Check the exact version, catalogue and dist-tags.');
+    continue;
+  }
+  pubState.set(pkg.name, { ...observed, version: pkg.version });
+  if (observed.state !== 'published') {
+    pending++;
+    console.log('  → ' + spec + ': publication pending (' +
+      (observed.state === 'first' ? 'first publication' : 'latest ' + observed.tags.latest) + ')');
+    continue;
+  }
   try {
-    // freshly-published windows: registry metadata precedes CDN tarball availability by seconds-to-minutes.
-    // A transient fetch failure is NOT drift — retry, then fail CLOSED with a verdict, never a raw crash.
-    let packed = false, lastErr = '';
-    for (let i = 0; i < 3 && !packed; i++) {
-      try { execSync(`npm pack ${spec} --silent`, { cwd: tmp, stdio: ['ignore', 'pipe', 'pipe'] }); packed = true; }
-      catch (e) { lastErr = e.message; if (i < 2) execSync('sleep 10'); }
-    }
-    if (!packed) { drift++; console.error(`  ✗ ${spec}: published per the registry but the tarball is UNFETCHABLE after 3 tries (propagation or outage) — cannot verify immutability, failing closed: ${lastErr.split('\n')[0]}`); continue; }
-    const tgz = readdirSync(tmp).find((f) => f.endsWith('.tgz'));
-    execSync(`tar xzf ${tgz}`, { cwd: tmp });
-    const pubDir = join(tmp, 'package');
-    const bad = [];
-    for (const rel of walk(pubDir)) {
-      let same = false;
-      try { same = readFileSync(join(pubDir, rel)).equals(readFileSync(join(root, ws, rel))); } catch { /* missing in repo */ }
-      if (!same) bad.push(rel);
-    }
-    if (bad.length) { drift++; console.error(`  ✗ ${spec}: repo differs from the PUBLISHED artifact of the same version — ${bad.join(', ')}\n    rule: a code change to a published package must bump its version in the same commit`); }
-    else console.log(`  ✓ ${spec}: repo == published artifact`);
-  } finally { rmSync(tmp, { recursive: true, force: true }); }
+    const bad = await inspectArchive(pkg.name, pkg.version, (dir) => walk(dir).filter((file) => {
+      try { return !readFileSync(join(dir, file)).equals(readFileSync(join(root, ws, file))); }
+      catch { return true; }
+    }));
+    checked++;
+    if (bad.length) fail(spec + ': repo differs from the PUBLISHED artifact of the same version — ' +
+      bad.join(', ') + '\n    Bump the version in the same commit as the code change.');
+    else console.log('  ✓ ' + spec + ': repo == published artifact');
+  } catch {
+    unknown++;
+    fail(spec + ': cannot verify the published archive');
+  }
 }
 
 // ── A DIST-TAG IS A POINTER, AND WE GATED ONLY WHAT IT POINTS AT.
@@ -80,50 +91,52 @@ for (const ws of workspaces) {
 // manual operation that made them a burden. They are ABANDONED BY POLICY, and this gate says so on every run
 // instead of failing the release over a channel with no reader. A tag that IS maintained still has to be right.
 const MAINTAINED = 'latest';
-const TAG_EXEMPT = {};   // `<pkg>@<tag>` → why it legitimately points elsewhere.
-for (const [name, st] of pubState) {
-  // A package that is not on npm has no dist-tags, and that is the honest "repo is ahead" state this gate already
-  // knows how to report — not an unreadable pointer. Measured 2026-07-31 on the first genuinely unpublished package
-  // in the tree: the fetch ran BEFORE the published check and failed closed on a package that simply is not there.
-//
-// CLOSED 2026-07-31 by `2749655b` — protocol(rc.46): a worked example taught a refusable document — and the
-// fix was not the number (#101). In this tree a narration is written in the commit that fixes what it
-// describes, and blame places this paragraph there; noted 2026-08-05, appended rather than rewritten.
-  if (!st.published) { console.log(`  → ${name}: not on npm — no dist-tags to check`); continue; }
-  let tags, deprecated = {};
-  try { tags = JSON.parse(execSync(`npm view ${name} dist-tags --json`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
-  catch (e) { drift++; console.error(`  ✗ ${name}: dist-tags UNREADABLE — a pointer that cannot be inspected cannot be trusted, failing closed: ${String(e.message).split('\n')[0]}`); continue; }
-  const entries = Object.entries(tags ?? {});
-  if (!entries.length) { drift++; console.error(`  ✗ ${name}: the registry reports NO dist-tags — the enumeration has gone blind and this leg would pass vacuously`); continue; }
-  for (const [tag, ver] of entries) {
-    const key = `${name}@${tag}`;
-    // a version WE disowned must never be reachable by a name someone types
-    let dep = '';
-    try { dep = execSync(`npm view ${name}@${ver} deprecated`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* absent ⇒ not deprecated */ }
-    if (dep) { drift++; console.error(`  ✗ ${key} → ${ver}, which is DEPRECATED: "${dep.slice(0, 90)}…" — anyone typing this tag installs a version we disowned`); continue; }
-    if (tag !== MAINTAINED) { console.log(`  ℹ  ${key} → ${ver} (abandoned channel — only \`${MAINTAINED}\` is maintained)`); continue; }
-    if (!st.published) { console.log(`  ℹ  ${key} → ${ver} (repo is ahead; the tag still points at a live version)`); continue; }
-    if (ver === st.version) { console.log(`  ✓ ${key} → ${ver}`); continue; }
-    const why = (TAG_EXEMPT[key] ?? '').trim();
-    if (why.length >= 60) { console.log(`  ℹ  ${key} → ${ver}, declared: ${why.slice(0, 70)}…`); continue; }
-    drift++;
-    console.error(`  ✗ ${key} → ${ver} but the released version is ${st.version} — a stranger typing \`npm i ${name}@${tag}\` gets neither what we ship nor what we test. Move it, or declare in TAG_EXEMPT why it points elsewhere.`);
+// Read the version alongside the optional field. Empty output from a failed lookup
+// can never establish that a tag is safe to use. Check live tags during holds too.
+const known = new Map();
+function deprecated(name, version) {
+  const spec = name + '@' + version;
+  if (!known.has(spec)) {
+    const value = JSON.parse(execFileSync('npm', ['view', spec, 'version', 'deprecated', '--json',
+      '--registry=https://registry.npmjs.org/', '--prefer-online'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }));
+    // npm emits the version string directly when there is no deprecation field.
+    if (value === version) known.set(spec, false);
+    else if (value?.version === version && (value.deprecated === undefined || typeof value.deprecated === 'string'))
+      known.set(spec, !!value.deprecated);
+    else throw new Error('Unconfirmed deprecation status');
+  }
+  return known.get(spec);
+}
+
+for (const [name, { state, version, tags }] of pubState) {
+  if (state === 'first') continue;
+  for (const [tag, target] of Object.entries(tags)) {
+    const label = name + '@' + tag + ' → ' + target;
+    try {
+      if (deprecated(name, target)) {
+        fail(label + ' is deprecated');
+        continue;
+      }
+    } catch {
+      unknownTags++;
+      fail(label + ': deprecation status unknown');
+      continue;
+    }
+    if (tag !== MAINTAINED) {
+      console.log('  ℹ ' + label + ' (legacy tag)');
+      continue;
+    }
+    if (state === 'pending' || target === version) console.log('  ✓ ' + label);
+    else fail(label + ' differs from the released version ' + version, versionOrder(version, target) > 0);
   }
 }
 
-// CONTROL for the leg above. The honest control would move a tag to a stale version and watch this go red — and it
-// is NOT run, because for its duration a stranger typing that tag would install the wrong thing. So the mechanism is
-// controlled instead, against a REAL external datum rather than a synthetic one: rc.36 is deprecated on the registry
-// as BROKEN, and the detector must see it. If that probe ever comes back empty, either the deprecation was undone or
-// this leg has gone blind — both are reasons to stop, and neither is silent.
-{
-  let dep36 = '';
-  try { dep36 = execSync('npm view ust-protocol@1.0.0-rc.36 deprecated', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* leave empty ⇒ fails below */ }
-  if (!dep36) { drift++; console.error('  ✗ CONTROL: ust-protocol@1.0.0-rc.36 is deprecated on npm and the probe reports nothing — the deprecation leg cannot fire, so every tag above passed for free'); }
+// CONTROL: use an actual deprecated version to exercise the same observation.
+try {
+  if (!deprecated('ust-protocol', '1.0.0-rc.36')) fail('CONTROL: deprecation probe missed rc.36');
   else console.log('  ✓ CONTROL: the deprecation probe sees a really-deprecated version');
-  const mismatch = '1.0.0-rc.1' !== '1.0.0-rc.2';
-  if (!mismatch) { drift++; console.error('  ✗ CONTROL: the version comparison accepts two different versions as equal'); }
-}
+} catch { fail('CONTROL: cannot verify the known deprecation of rc.36'); }
 
 // ── the version LINE's status marker must match the registry (round 77). A hand-written marker DRIFTS: the heading
 // `## rc.38 line — published 2026-07-28` stood while rc.39 was published too and carried nothing, so the mark read
@@ -132,21 +145,21 @@ for (const [name, st] of pubState) {
 // registry this gate already queried rather than by memory.
 const CL = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
 const proto = pubState.get('ust-protocol');
-if (!proto) { console.error('  ✗ line-marker: ust-protocol was not reached — the marker check has gone blind'); drift++; }
+if (!proto) fail('line-marker: publication of ust-protocol is unknown');
 else {
   const line = 'rc.' + proto.version.split('-rc.')[1];
   const m = new RegExp('^## ' + line.replace('.', '\\.') + ' line(.*)$', 'm').exec(CL);
-  if (!m) { console.error(`  ✗ line-marker: CHANGELOG has no '## ${line} line' heading for the working version ${proto.version}`); drift++; }
-  else {
-    const suffix = m[1].trim();
-    const want = proto.published ? '' : '— unpublished';
-    if (suffix !== want) {
-      drift++;
-      console.error(`  ✗ line-marker: '## ${line} line${m[1]}' but the registry says ${proto.published ? 'PUBLISHED' : 'NOT published'} — expected '## ${line} line${want ? ' ' + want : ''}'`);
-      console.error('    rule: the OPEN line is marked, the published one is silent; the marker is not hand-maintained.');
-    } else console.log(`  ✓ line-marker: '## ${line} line${want ? ' ' + want : ''}' matches the registry`);
-  }
+  const published = proto.state === 'published';
+  const expected = published ? '' : '— unpublished';
+  if (!m) fail('line-marker: no release heading for ' + proto.version);
+  else if (m[1].trim() !== expected) {
+    fail('line-marker: expected ## ' + line + ' line' + (expected ? ' ' + expected : '') +
+      ' for the observed registry state', published && m[1].trim() === '— unpublished');
+  } else console.log('  ✓ line-marker: ' + m[0] + ' matches the registry');
 }
 
-console.log(`\n${drift ? '✗ npm-drift gate FAILED' : '✓ npm-drift gate holds'} — ${checked} published checked, ${ahead} ahead-of-npm`);
-process.exit(drift ? 1 : 0);
+const result = blockers ? 1 : partial ? PARTIAL_RELEASE : 0;
+console.log('\n' + (result ? '✗ npm-drift gate FAILED' : '✓ npm-drift gate holds') +
+  ' — ' + checked + ' published checked, ' + pending + ' pending, ' + unknown + ' unverified package reads, ' +
+  unknownTags + ' unverified tag read(s)');
+process.exitCode = result;

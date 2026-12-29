@@ -55,44 +55,54 @@ const MIN_REASON = 60;   // a reason shorter than this is a placeholder, not a d
 // Each layer's reference must RESOLVE against the artifact it names — a registry of strings nobody checks is a
 // second place to be wrong, which is the defect class this repo spends most of its gates on.
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-// Diarium has an application contract above UST. A qualified reference must resolve
-// in that contract. An unqualified reference still belongs to the protocol itself.
+// Diarium and the release checks have separate contracts. A qualified reference
+// resolves within its contract. Unqualified references belong to the protocol.
 const PROFILE = 'packages/diarium/';
+const RELEASE = 'tools/release-checks/';
+// Only these two local profiles provide a model, specification, fixed answers and a CI test.
+const profileFor = (v) => [PROFILE, RELEASE].find((base) => typeof v === 'string' && v.startsWith(base));
 const heading = (v, file, kind) => {
   const [path, title, extra] = v.split(' :: ');
-  if (path !== PROFILE + file || extra !== undefined || !title?.startsWith(kind)) return false;
+  const base = profileFor(v);
+  if (!base || path !== base + file || extra !== undefined || !title?.startsWith(kind)) return false;
   return U(path).split(/\r?\n/).filter((line) => line === '## ' + title).length === 1;
 };
 const applicationVector = (v) => {
   const [path, id, extra] = v.split(' :: ');
-  if (path !== PROFILE + 'vectors.json' || !id || extra !== undefined) return false;
+  const base = profileFor(v);
+  if (!base || path !== base + 'vectors.json' || !id || extra !== undefined) return false;
   const hits = JSON.parse(U(path)).vectors.filter((x) => x.id === id);
   if (hits.length !== 1) return false;
   const { input, expected } = hits[0];
+  if (base === RELEASE) return input && typeof input === 'object' && expected !== undefined ? hits[0] : false;
   if (!input?.ref || typeof input.body !== 'string' || typeof input.rules !== 'string'
     || (!!expected?.data?.entry === !!expected?.reject)) return false;
   return hits[0];
 };
 // Five existing files can still name five unrelated things. Follow the vector's own
-// rule back to the evidence row and the implementation it names. The profile suite
-// checks the whole table in both directions and compares the answers through the CLI.
+// rule back to the evidence row and the implementation it names. Each suite
+// checks its table in both directions and exercises the cited implementation.
 const oneApplicationRule = ({ math, spec, code, vector, test }) => {
   if (![math, spec, code, vector, test].every((v) => typeof v === 'string')) return false;
   const answer = applicationVector(vector);
   if (!answer || !/^S\d+$/.test(answer.rule)) return false;
   const n = answer.rule.slice(1);
   const [file, name, extra] = code.split(' :: ');
-  if (extra !== undefined || !/^[a-zA-Z]\w*$/.test(name ?? '')
-    || !/^packages\/diarium\/bin\/(?:entry|diarium)\.mjs$/.test(file)) return false;
-  const row = U(PROFILE + 'SPEC.md').split('\n').find((s) => s.startsWith('| [M' + n + ']'));
+  const base = profileFor(vector);
+  if (extra !== undefined || !/^[a-zA-Z]\w*$/.test(name ?? '')) return false;
+  if (base === RELEASE) {
+    if (file !== RELEASE + 'policy.mjs' || test.split(' :: ')[0] !== RELEASE + 'checks.test.mjs'
+      || !/^\s*run:\s*node --test tools\/release-checks\/checks\.test\.mjs\s*$/m.test(CI_YML)) return false;
+  } else if (!/^packages\/diarium\/bin\/(?:entry|diarium)\.mjs$/.test(file)
+    || test.split(' :: ')[0] !== PROFILE + 'test/profile.test.mjs') return false;
+  const row = U(base + 'SPEC.md').split('\n').find((s) => s.startsWith('| [M' + n + ']'));
   if (!row) return false;
   const [, , rule, symbols, ids] = row.split('|').map((s) => s.trim());
   let source;
   try { source = U(file); } catch { return false; }
-  return math.startsWith(PROFILE + 'MODEL.md :: M' + n + '.') && spec.startsWith(PROFILE + 'SPEC.md :: S' + n + '.')
+  return math.startsWith(base + 'MODEL.md :: M' + n + '.') && spec.startsWith(base + 'SPEC.md :: S' + n + '.')
     && rule === answer.rule && ids?.includes('`' + answer.id + '`') && symbols?.includes('`' + name + '`')
-    && (source.includes('function ' + name + '(') || source.includes("cmd === '" + name + "'"))
-    && test.split(' :: ')[0] === PROFILE + 'test/profile.test.mjs';
+    && (source.includes('function ' + name + '(') || (base === PROFILE && source.includes("cmd === '" + name + "'")));
 };
 // The shell expands the test glob. Require one direct child, the exact npm command
 // and its own workflow step. A neighbouring script or an unexecuted file cannot count.
@@ -100,10 +110,10 @@ const diariumTest = (f) => /^packages\/diarium\/test\/[\w-]+\.test\.mjs$/.test(f
   && PKG.scripts?.['test:diarium'] === 'node --test packages/diarium/test/*.test.mjs'
   && /^\s*(?:-\s*)?run:\s*npm run test:diarium\s*$/m.test(CI_YML);
 const RESOLVES = {
-  math: (v) => v.startsWith(PROFILE) ? heading(v, 'MODEL.md', 'M') : MODEL.includes(v),
-  spec: (v) => v.startsWith(PROFILE) ? heading(v, 'SPEC.md', 'S') : SPEC.includes(v),
+  math: (v) => profileFor(v) ? heading(v, 'MODEL.md', 'M') : MODEL.includes(v),
+  spec: (v) => profileFor(v) ? heading(v, 'SPEC.md', 'S') : SPEC.includes(v),
   code: (v) => { const f = v.split(' :: ')[0].trim(); try { U(f); return true; } catch { return false; } },
-  vector: (v) => v.startsWith(PROFILE) ? !!applicationVector(v) : VECTORS.some((x) => x.id === v),
+  vector: (v) => profileFor(v) ? !!applicationVector(v) : VECTORS.some((x) => x.id === v),
   // A test reference is EVIDENCE THAT SOMETHING RAN. Usually that is a conformance check id from one of the
   // two rosters. But a round whose test layer is a GATE has no check id — the gate itself is the executed
   // artifact, and refusing it would force such rounds into exclusions, which is how a gate goes unrecorded.
@@ -172,14 +182,15 @@ for (const rec of REG.records) {
     check(typeof v === 'string' && v.trim().length > 0, `${key}: layer '${layer}' is an empty reference`);
     check(RESOLVES[layer](v), `${key}: layer '${layer}' names "${String(v).slice(0, 70)}…" and it does NOT resolve in the artifact it points at — a registry nobody checks is a second place to be wrong`);
   }
-  if ([rec.math, rec.spec, rec.vector].some((v) => typeof v === 'string' && v.startsWith(PROFILE))) {
-    check(oneApplicationRule(rec), `${key}: Diarium references do not trace one rule through all five layers`);
+  const profile = [rec.math, rec.spec, rec.vector].map(profileFor).find(Boolean);
+  if (profile) {
+    check(oneApplicationRule(rec), `${key}: ${profile} references do not trace one rule through all five layers`);
     // Both vectors exist and both run. Swapping in an answer for a different rule must still fail.
     const rule = typeof rec.vector === 'string' && applicationVector(rec.vector)?.rule;
-    const other = JSON.parse(U(PROFILE + 'vectors.json')).vectors.find((v) => v.rule !== rule);
-    const mismatch = PROFILE + 'vectors.json :: ' + other?.id;
+    const other = JSON.parse(U(profile + 'vectors.json')).vectors.find((v) => v.rule !== rule);
+    const mismatch = profile + 'vectors.json :: ' + other?.id;
     check(RESOLVES.vector(mismatch) && !oneApplicationRule({ ...rec, vector: mismatch }),
-      `${key}: cannot distinguish another rule's real answer from the cited Diarium vector`);
+      `${key}: cannot distinguish another rule's real answer from the cited ${profile} vector`);
   }
 }
 

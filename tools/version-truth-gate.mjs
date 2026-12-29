@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// @assurance 3 canfail:yes — PIN is a hand-typed capability table
+// @assurance 3 canfail:yes — the legacy ordering exceptions and the limit on untraced versions are manual
 // Version-truth gate — a version must be traceable to a written round, and the distance to what the
 // world can install must be a NUMBER somebody looked at.
 //
@@ -22,43 +22,31 @@
 //
 //   A. every workspace version is traceable to a line section in the CHANGELOG — a version nobody can
 //      trace back to a round is the same defect as a claim nobody can trace back to a measurement
-//   B. the distance to npm is reported per package, and a CAPABILITY divergence fails: an export that
-//      exists here and not in what `latest` serves is not a patch-level difference, it is a promise the
-//      published artifact cannot keep
-//
-// Leg B needs the registry. Offline it reports and does not fail — a gate that cannot reach the network
-// must not turn a laptop red, but it must never pass SILENTLY either.
-import { execSync } from 'node:child_process';
+//   B. measure the named exports and commands that latest lacks. A declared hold permits
+//      the observed gap while preserving it in the report. An inconclusive read blocks the
+//      live check. The separate offline controls exercise the decisions without npm access.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compareSurface, versionOrder, versionRecorded, PARTIAL_RELEASE } from './release-checks/policy.mjs';
+import { inspectArchive, observe, surface } from './release-checks/registry.mjs';
 
-const root = new URL('..', import.meta.url).pathname;
-// THE RESIDUAL IS PINNED, NOT DEMANDED. Publishing is the owner's act, and a gate that turns red until
-// he publishes would be a gate issuing an instruction. So today's gaps are recorded as a ceiling that may
-// only SHRINK: a new capability gap fails, closing one is free, and the number stays visible either way.
-// Same shape as the reference-checker residual — the point is that nobody can widen a gap in silence.
-// Lowered to ZERO the day it was raised: the owner published, every capability gap closed, and the
-// ratchet's job is now to keep it there. What a stranger installs and what CI tests are the same
-// artifact for the first time since the drift began. Any future entry here is a REGRESSION, not a
-// baseline — if a gap reappears, publish or state the policy, do not raise the number.
+const root = fileURLToPath(new URL('..', import.meta.url));
+// #103 brought the capability gap to zero when that line shipped. Later releases
+// introduced an explicit hold. Only the limit on untraced versions is pinned here.
+// A hold affects the verdict on additional capabilities, never the counts.
 const PIN = {
   untraced: 0,          // lowered 2026-08-09 — every version now traces to a written line; the ratchet may only shrink
 };
 
-// HELD BACK IS NOT THE SAME AS DRIFTED, and the difference has to be readable from outside. An owner may
-// deliberately accumulate rounds and publish when a consumer needs them; a stranger then genuinely installs
-// fewer capabilities, and pretending otherwise by raising PIN would do exactly what the note above forbids —
-// turn a regression into a baseline. So the gap is admissible only while the release LINE says so, in the
-// CHANGELOG, in the open. This is NOT an escape hatch: the marker is the same one `npm-drift-check.mjs`
-// verifies AGAINST THE REGISTRY, so a line cannot claim to be unpublished while its version is on npm; and the
-// moment it is published the marker must go, which puts the ratchet straight back at zero. One mechanism, read
-// by two gates — a second, independently-written notion of "unpublished" is how the two would drift apart.
+// The line marker applies to the whole workspace. npm-drift independently checks
+// that the heading matches the publication state of the core package.
 const CHANGELOG = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
 const heldBackFor = (protoVersion) => {
   const line = (String(protoVersion).match(/rc\.(\d+)/) || [])[0];
   if (!line) return false;
   const m = CHANGELOG.match(new RegExp(`^## ${line.replace('.', '\\.')} line(.*)$`, 'm'));
-  return !!m && /—\s*unpublished/.test(m[1]);
+  return m?.[1].trim() === '— unpublished';
 };
 
 const fail = []; const notes = []; let pass = 0;
@@ -66,17 +54,22 @@ const check = (ok, msg) => { if (ok) pass++; else fail.push(msg); };
 
 // the workspace DIRECTORY travels with the manifest. Deriving it from the package name looked
 // obvious and was wrong — `@ust-protocol/mcp` lives in `packages/ust-mcp`, not `packages/mcp`.
-const pkgs = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces
-  // AUDIT #114 — this used to return null and the package silently left the check: a corrupt manifest was a PASS,
-  // measured. A gate that sees less when its input breaks is fail-OPEN, which is the one direction it may not be.
-  .map((w) => { try { return { dir: w, ...JSON.parse(readFileSync(join(root, w, 'package.json'), 'utf8')) }; } catch (e) { fail.push(`${w}/package.json is unreadable or not JSON (${String(e.message).slice(0, 60)}) — a package whose manifest cannot be read is NOT checked, so this fails instead of skipping it`); return null; } })
-  .filter((p) => p && p.name && p.version);
-check(pkgs.length >= 3, `only ${pkgs.length} workspace packages resolved — the gate would be near-vacuous`);
+const workspaces = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces;
+const pkgs = [];
+for (const dir of workspaces) {
+  try {
+    const { name, version, ...manifest } = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'));
+    if (!name || !version || pkgs.some((p) => p.name === name)) throw new Error();
+    pkgs.push({ ...manifest, name, version, dir });
+  } catch { fail.push(dir + '/package.json: missing, invalid or duplicate workspace identity'); }
+}
+check(pkgs.length >= 3, 'Only ' + pkgs.length + ' workspace packages resolved. The gate would be near-vacuous.');
+check(pkgs.some((p) => p.name === 'ust-protocol'), 'Missing core workspace');
 // The release LINE covers the whole set, so being held back is one fact about the tree, not nine.
 const HELD_BACK = heldBackFor(pkgs.find((p) => p.name === 'ust-protocol')?.version);
 
 // ── A. every version traceable to a written line ────────────────────────────────────────────────────
-const CH = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+const CH = CHANGELOG;
 const lineHeads = [...CH.matchAll(/^## (?:\[Unreleased\] — )?(rc\.\d+)[^\n]*$/gm)].map((m) => m[1]);
 check(lineHeads.length >= 1, 'no `## … rc.N line` section found — versions have nowhere to be traced to');
 
@@ -144,97 +137,70 @@ check(lineHeads.length >= 1, 'no `## … rc.N line` section found — versions h
   for (const n of LEGACY_TWICE) check(allRounds.filter((x) => x === n).length > 1, `round ${n} no longer has two rows — the legacy pin outlived its reason and must be removed, not carried`);
 }
 
-// the protocol package is the one the line headers track; others are named in rows
-const untraced = [];
-const proto = pkgs.find((p) => p.name === 'ust-protocol');
-if (proto) {
-  const rc = proto.version.match(/rc\.\d+/)?.[0];
-  check(!rc || lineHeads.includes(rc),
-    `ust-protocol is ${proto.version} and the CHANGELOG has no \`## … ${rc} line\` section (it has: ${lineHeads.join(', ') || 'none'}) — ` +
-    `bump the version and OPEN its line in the same commit; never rewrite the previous header, which erases it`);
-}
-for (const p of pkgs) {
-  const rc = p.version.match(/rc\.\d+/)?.[0];
-  if (!rc || p.name === 'ust-protocol') continue;
-  const short = p.name.replace('@ust-protocol/', '').replace('ust-', '');
-  const named = new RegExp(`\\*\\*(?:${short}|${p.name.replace(/[/@]/g, '.')})[^*]*${rc.replace('.', '\\.')}`).test(CH)
-    || CH.includes(`${short} ${rc}`) || CH.includes(`${short}@${p.version}`);
-  if (!named) untraced.push(`${p.name}@${p.version}`);
-}
+// A package must be named WITH its version in the same round. The core alone owns a heading.
+const untraced = pkgs.filter((p) => !versionRecorded({ ...p, changelog: CH })).map((p) => p.name + '@' + p.version);
 check(untraced.length <= PIN.untraced,
-  `${untraced.length} versions have no CHANGELOG row (pinned at ${PIN.untraced}): ${untraced.join(', ')} — ` +
-  `a version nobody can trace to a round is the same defect as a claim nobody can trace to a measurement`);
-if (untraced.length < PIN.untraced) notes.push(`untraced versions down to ${untraced.length} — lower PIN.untraced to ${untraced.length}`);
+  untraced.length + ' versions have no CHANGELOG row (pinned at ' + PIN.untraced + '): ' + untraced.join(', '));
 
-// ── B. distance to what the world can install ───────────────────────────────────────────────────────
-const exportsOf = (src) => new Set([...src.matchAll(/export (?:const|function|async function|class) (\w+)/g)].map((m) => m[1]));
-let online = true;
-for (const p of pkgs) {
-  let tags;
-  try { tags = JSON.parse(execSync(`npm view ${p.name} dist-tags --json 2>/dev/null`, { encoding: 'utf8', timeout: 20000 })); }
-  catch { online = false; notes.push(`${p.name}: registry unreachable`); continue; }
-  const latest = tags?.latest;
-  if (!latest) { notes.push(`${p.name}: never published`); continue; }
-  // Two numbering schemes live in this tree — `1.0.0-rc.N` and plain semver — and reading only the first made
-  // `gap` ZERO for every semver package. The declared-hold branch below is `HELD_BACK && gap > 0`, so it was
-  // UNREACHABLE for them: a 0.x package accumulating behind an unpublished release line had no way to say so and
-  // could pass only by having no missing export at all. Measured 2026-08-06: n('0.10.4') and n('0.10.2') both
-  // returned -1. The policy existed; the arithmetic could not reach it, which is the same shape as a roster that
-  // enumerates one form of several. CLOSED 2026-08-06 in this same commit — `ahead()` compares both schemes, and
-  // the branch is controlled in both directions: disabling the declared hold reddens the gate, and reversing the
-  // comparison so the repo reads as BEHIND reddens it too.
-  const parts = (v) => {
-    const rc = /rc\.(\d+)/.exec(String(v));
-    if (rc) return [Number(rc[1])];
-    return String(v).split('.').map((x) => { const k = Number(x); return Number.isFinite(k) ? k : 0; });
-  };
-  // Ahead-ness, not a distance: for `rc.N` the difference IS the candidate count and stays the number the note
-  // has always printed; for semver a lexicographic compare answers the only question the branch asks.
-  const n = (v) => parts(v);
-  const ahead = (a, b) => {
-    const A = n(a), B = n(b);
-    if (A.length === 1 && B.length === 1) return A[0] - B[0];
-    for (let i = 0; i < Math.max(A.length, B.length); i++) {
-      const d = (A[i] ?? 0) - (B[i] ?? 0);
-      if (d !== 0) return d > 0 ? 1 : -1;
-    }
-    return 0;
-  };
-  const gap = ahead(p.version, latest);
-  if (gap > 0) notes.push(`${p.name}: repo ${p.version} is ahead of latest ${latest}` + (n(p.version).length === 1 ? ` by ${gap} candidate(s)` : ''));
-
-  // capability, not version: an export here that `latest` does not have is a promise it cannot keep
-  let pub;
+// B. Measure only what we can observe. Keep coverage independent of the decision to allow a gap.
+const partial = [];
+let corePublished = false;
+let pending = 0, unverified = 0, modules = 0, commands = 0, changed = 0, missingExports = 0, missingCommands = 0;
+for (const pkg of pkgs) {
+  const { name, version } = pkg;
+  let stage = 'registry metadata';
   try {
-    const dir = execSync(`mktemp -d`, { encoding: 'utf8' }).trim();
-    execSync(`cd ${dir} && npm pack ${p.name}@${latest} --silent >/dev/null 2>&1 && tar -xzf *.tgz`, { timeout: 60000 });
-    pub = readFileSync(join(dir, 'package', p.main ?? 'index.mjs'), 'utf8');
-  } catch { notes.push(`${p.name}: could not read the published tarball`); continue; }
-  let here;
-  try { here = exportsOf(readFileSync(join(root, p.dir, p.main ?? 'index.mjs'), 'utf8')); }
-  catch { notes.push(`${p.name}: no ${p.main ?? 'index.mjs'} in ${p.dir} — nothing to compare`); continue; }
-  const there = exportsOf(pub);
-  const missing = [...here].filter((e) => !there.has(e));
-  const pin = PIN[p.name] ?? 0;
-  // A gap is admissible when the repo is AHEAD and the release line declares itself unpublished — the owner is
-  // accumulating, and said so where an outsider reads it. It stays a reported residual, never a silent pass.
-  const declaredHold = HELD_BACK && gap > 0;
-  check(missing.length <= pin || declaredHold,
-    `${p.name}@${latest} (what \`npm i\` gives a stranger) is missing ${missing.length} export(s), pinned at ${pin}: ` +
-    `${missing.slice(0, 6).join(', ')}${missing.length > 6 ? '…' : ''} — a capability gap, not a patch gap. ` +
-    `Publish, or state a policy an outsider can read.`);
-  if (missing.length && declaredHold) notes.push(`${p.name}: ${missing.length} export(s) held back with the unpublished ${p.version} line — declared, not drifted`);
-  else if (missing.length) notes.push(`${p.name}: ${missing.length} export(s) absent from latest (pin ${pin})`);
-  if (missing.length < pin) notes.push(`${p.name}: gap shrank to ${missing.length} — lower its PIN`);
+    const { state, tags } = observe(pkg);
+    if (name === 'ust-protocol') corePublished = state === 'published';
+    if (state !== 'published') pending++;
+    if (state === 'first') {
+      notes.push(name + ': first publication pending. No latest artifact to compare.');
+      continue;
+    }
+    const latest = tags.latest;
+    const order = versionOrder(version, latest);
+    if (order) notes.push(name + ': repo ' + version + (order > 0 ? ' ahead of ' : ' behind ') + 'latest ' + latest);
+    stage = 'workspace entry points';
+    const current = surface(join(root, pkg.dir), pkg);
+    stage = 'latest archive or its declared entry points';
+    const published = await inspectArchive(name, latest, surface);
+    const diff = compareSurface({ current, latest: published, unpublished: HELD_BACK });
+    if (current.exports && published.exports) modules++;
+    else if (!current.exports && !published.exports) notes.push(name + ': CLI only. Comparing declared commands.');
+    else notes.push(name + ': module entry point present on one side only.');
+
+    const added = diff.addedExports.length + diff.addedCommands.length;
+    commands += Object.keys(current.commands).length - diff.addedCommands.length;
+    changed += diff.changedCommands.length;
+    missingExports += diff.addedExports.length;
+    missingCommands += diff.addedCommands.length;
+    if (diff.changedCommands.length) notes.push(name + ': command entry file changed for ' + diff.changedCommands.join(', '));
+    if (added) {
+      const detail = name + '@' + latest + ' lacks ' + diff.addedExports.length + ' export(s) and ' +
+        diff.addedCommands.length + ' command(s) present in ' + version + ' (' +
+        [...diff.addedExports, ...diff.addedCommands].join(', ') + ')';
+      if (diff.result === 'held') notes.push(detail + ' — held on the unpublished line');
+      else if (order > 0) partial.push(detail + ' without a declared hold');
+      else fail.push(detail);
+    }
+    if (diff.result !== 'gap') pass++;
+  } catch {
+    unverified++;
+    fail.push(name + ': unverified ' + stage);
+  }
 }
 
-console.log(`\n  version truth      PASS ${pass}   FAIL ${fail.length}   (${pkgs.length} packages${online ? '' : ', registry unreachable'})`);
-notes.forEach((nt) => console.log('    · ' + nt));
-if (fail.length) { fail.forEach((f) => console.log('    ✗ ' + f)); process.exit(1); }
-// A pinned gate must not report the pin as absence. 84 exports ARE missing from what strangers install;
-// what passed is that the number did not grow. Saying "no package is missing a capability" would be a
-// green light asserting something false — the exact shape this repo keeps catching elsewhere.
-const held = Object.entries(PIN).filter(([k]) => k !== 'untraced').reduce((a, [, v]) => a + v, 0);
-console.log(held
-  ? `  ✓ no gap widened and every version traces to a written line — but ${held} exports remain absent from what \`npm i\` gives a stranger, held at the pin, not closed`
-  : '  ✓ what a stranger installs IS what CI tests — no capability gap on any published package, and every version traces to a written line');
+// The release publishes core first. Without that observation a missing hold
+// cannot be attributed to an interrupted release, even with --resume.
+if (!corePublished) fail.push(...partial.splice(0));
+const errors = fail.length + partial.length;
+console.log('\n  version truth      PASS ' + pass + '   FAIL ' + errors + '   (' + workspaces.length + ' workspaces)');
+for (const note of notes) console.log('    · ' + note);
+console.log('  measured scope: ' + (pkgs.length - untraced.length) + '/' + workspaces.length +
+  ' versions traced, ' + pending + ' pending, ' + (unverified + workspaces.length - pkgs.length) + ' unverified');
+console.log('  compared ' + modules + ' module(s) and ' + commands + ' command(s), ' +
+  changed + ' command entry file(s) changed');
+console.log('  latest lacks ' + missingExports + ' observed export(s) and ' + missingCommands +
+  ' command(s) across the measured packages');
+for (const message of [...fail, ...partial]) console.log('    ✗ ' + message);
+process.exitCode = fail.length ? 1 : partial.length ? PARTIAL_RELEASE : 0;

@@ -1,0 +1,114 @@
+{
+  "vectors": [
+    {
+      "id": "present", "rule": "S1",
+      "input": { "version": "0.3.0", "exact": "0.3.0", "versions": ["0.2.27", "0.3.0"] },
+      "expected": "published"
+    },
+    {
+      "id": "pending", "rule": "S1",
+      "input": { "version": "0.3.0", "exact": null, "versions": ["0.2.27"] },
+      "expected": "pending"
+    },
+    {
+      "id": "first", "rule": "S1",
+      "input": { "version": "0.1.0", "exact": null, "versions": null },
+      "expected": "first"
+    },
+    {
+      "id": "lookup-failed", "rule": "S1",
+      "input": { "version": "0.3.0", "versions": ["0.2.27"] },
+      "expected": "unknown"
+    },
+    {
+      "id": "conflict", "rule": "S1",
+      "input": { "version": "0.3.0", "exact": null, "versions": ["0.3.0"] },
+      "expected": "unknown"
+    },
+    {
+      "id": "held-exports", "rule": "S2",
+      "input": {
+        "current": { "version": "1.0.0-rc.73", "exports": ["read", "write"], "commands": {} },
+        "latest": { "version": "1.0.0-rc.72", "exports": ["read"], "commands": {} },
+        "unpublished": true
+      },
+      "expected": { "result": "held", "addedExports": ["write"], "addedCommands": [], "changedCommands": [] }
+    },
+    {
+      "id": "unheld-exports", "rule": "S2",
+      "input": {
+        "current": { "version": "1.0.0-rc.73", "exports": ["read", "write"], "commands": {} },
+        "latest": { "version": "1.0.0-rc.72", "exports": ["read"], "commands": {} },
+        "unpublished": false
+      },
+      "expected": { "result": "gap", "addedExports": ["write"], "addedCommands": [], "changedCommands": [] }
+    },
+    {
+      "id": "command-only", "rule": "S2",
+      "input": {
+        "current": { "version": "0.3.0", "exports": null, "commands": { "diarium": "new" } },
+        "latest": { "version": "0.2.27", "exports": null, "commands": { "diarium": "old" } },
+        "unpublished": true
+      },
+      "expected": { "result": "measured", "addedExports": [], "addedCommands": [], "changedCommands": ["diarium"] }
+    },
+    {
+      "id": "missing-command", "rule": "S2",
+      "input": {
+        "current": { "version": "0.10.0", "exports": ["read"], "commands": { "report": "main" } },
+        "latest": { "version": "0.9.9", "exports": ["read"], "commands": {} },
+        "unpublished": true
+      },
+      "expected": { "result": "held", "addedExports": [], "addedCommands": ["report"], "changedCommands": [] }
+    },
+    {
+      "id": "unchanged", "rule": "S2",
+      "input": {
+        "current": { "version": "1.0.0", "exports": ["read"], "commands": { "reader": "main" } },
+        "latest": { "version": "1.0.0", "exports": ["read"], "commands": { "reader": "main" } },
+        "unpublished": false
+      },
+      "expected": { "result": "measured", "addedExports": [], "addedCommands": [], "changedCommands": [] }
+    },
+    {
+      "id": "ordinary-version", "rule": "S3",
+      "input": { "name": "diarium", "version": "0.3.0", "changelog": "## rc.73 line — unpublished\n| **rc.73**<br>**diarium 0.3.0** | 283 | Handoff |" },
+      "expected": true
+    },
+    {
+      "id": "wrong-package", "rule": "S3",
+      "input": { "name": "diarium", "version": "0.3.0", "changelog": "## rc.56 line\n| **operator 0.3.0** | 181 | Handoff |" },
+      "expected": false
+    },
+    {
+      "id": "longer-version", "rule": "S3",
+      "input": { "name": "@ust-protocol/operator", "version": "0.10.1", "changelog": "## rc.73 line\n| **operator 0.10.10** | 239 | Commands |" },
+      "expected": false
+    },
+    {
+      "id": "inline-version", "rule": "S3",
+      "input": { "name": "ust-light", "version": "1.0.0-rc.58", "changelog": "## rc.73 line\n| **rc.73** | 255 | See `ust-light@1.0.0-rc.58`. |" },
+      "expected": true
+    },
+    {
+      "id": "resume-line", "rule": "S4",
+      "input": { "resume": true, "command": "node tools/npm-drift-check.mjs", "status": 75 },
+      "expected": true
+    },
+    {
+      "id": "normal-run", "rule": "S4",
+      "input": { "resume": false, "command": "node tools/npm-drift-check.mjs", "status": 75 },
+      "expected": false
+    },
+    {
+      "id": "failed-probe", "rule": "S4",
+      "input": { "resume": true, "command": "npm run test:version-truth", "status": 1 },
+      "expected": false
+    },
+    {
+      "id": "other-step", "rule": "S4",
+      "input": { "resume": true, "command": "node tools/lockfile-record-gate.mjs", "status": 75 },
+      "expected": false
+    }
+  ]
+}

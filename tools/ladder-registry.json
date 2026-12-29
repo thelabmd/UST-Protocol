@@ -2612,6 +2612,14 @@
       "code": "packages/diarium/bin/entry.mjs :: additions",
       "vector": "packages/diarium/vectors.json :: portable-review",
       "test": "packages/diarium/test/profile.test.mjs :: Run the CLI against the fixed answers and check the mapping between model, application rules, code and every vector in both directions."
+    },
+    {
+      "round": 284,
+      "math": "tools/release-checks/MODEL.md :: M1. Registry observations",
+      "spec": "tools/release-checks/SPEC.md :: S1. Registry observations",
+      "code": "tools/release-checks/policy.mjs :: publication",
+      "vector": "tools/release-checks/vectors.json :: lookup-failed",
+      "test": "tools/release-checks/checks.test.mjs :: Check every fixed answer against its rule and run the actual gates with a failed lookup, an unchanged archive and the corresponding controls."
     }
   ],
   "first_accounted_round": 76,

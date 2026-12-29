@@ -40,7 +40,7 @@ on:
         type: choice
         options: [publish]
       resume-reason:
-        description: 'finishing a HALF-PUBLISHED line: state why. Tolerates exactly two mid-release gates, named in run-ci-locally.mjs — everything else still blocks'
+        description: 'Reason for resuming a partial release. Only verified mid-release differences are eligible. Failed reads and changed published files still block.'
         required: false
         default: ''
         type: string

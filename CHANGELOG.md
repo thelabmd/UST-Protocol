@@ -55,6 +55,7 @@ release as the fix, not one release behind it.
 
 | version | round | what closed |
 |---------|-------|-------------|
+| **rc.73** | 284 | **What did green release checks establish? ([#189](https://github.com/thelabmd/UST-Protocol/issues/189))** With three workspace versions published and seven pending, a simulated lookup failure moved one published version into the pending count and still passed. The version check reported four additional core exports and two in `ust-light`, then claimed parity. The revised checks distinguish an unknown read from confirmed absence, trace ordinary versions as well as release candidates, and compare the files behind declared commands. The CLI-only Diarium archive was readable all along. The new [controls](tools/release-checks/SPEC.md) exercise an interrupted release as well as a normal run. [The policy](#release-policy) keeps a declared hold visible and the release decision separate. No package was published by this change. |
 | **rc.73**<br>**diarium 0.3.0** | 283 | **What should a diary carry when the next author has only the signed files? ([#187](https://github.com/thelabmd/UST-Protocol/issues/187))** The owner caught a UST house rule in the proposed library contract. Clearing the rules still left a 560-unit cap in the writer. Diarium now asks a fresh project for its rules, preserves earlier ones and limits only trimmed text when configured. UST keeps its seven rules in `diarium/rules.md` and requires only model and role among the additions. Other projects may choose references, context and their own captured partitions. Two authors can share one verified LIGHT key. A manual report time and a tracker closure mean different things. The [model](./packages/diarium/MODEL.md), [profile](./packages/diarium/SPEC.md) and [vectors](./packages/diarium/vectors.json) follow the chain in [#99](https://github.com/thelabmd/UST-Protocol/issues/99) through executable CLI comparisons. All 65 earlier records retain their original bytes and order. The UST wire format is unchanged. |
 | **rc.73** | 282 | **What a clean install actually selects ([#188](https://github.com/thelabmd/UST-Protocol/issues/188)).** [#179](https://github.com/thelabmd/UST-Protocol/issues/179) checked the workspace entries in the lockfile. [#180](https://github.com/thelabmd/UST-Protocol/issues/180) made an unread audit distinguishable from a result. We compared three clean installs from `92e8ac8`. [PR #184](https://github.com/thelabmd/UST-Protocol/pull/184) raises the MCP SDK range and selects `1.32.2`. The existing range already admits `1.32.3`. Refreshing the lock within the declared ranges changes eleven versions on the same package paths. All ten workspace archives match the base byte for byte. The lock controls installs from this repository. A different minimum for consumers would require a manifest change and a release. |
 | **rc.73** | 281 | **The card that built the leg was standing outside the domain it created (#174).** The closed-issue floor was set at #175 with a reason that sounded careful — *#174 is the card that built this leg* — and the effect was that the exemplar went unchecked. Measured after closing it: 94 closed issues in the snapshot, the gate green, and #174 out of scope by construction. That is this repository's own recurring shape read backwards: not a fix removing its subject from the detector, but an author exempting his own work from the detector he wrote. The floor is #174 — everything from it was closed under the rule, the four older cards it measured are dispositioned by issue-keyed records, and removing #174's own record now reddens the leg by name. |
@@ -557,16 +558,27 @@ about the registry and holds only while the registry disagrees.
 
 ## Release policy
 
-What `latest` and `next` mean, written down because #103 measured what happens when nobody has said it: `latest`
-had drifted twenty-six candidates behind, was missing whole capabilities, and no reader could tell whether that
-was intended.
+**The owner decides when to release.** A push to `main` runs CI. The separately dispatched
+[Release workflow](.github/workflows/release.yml) checks the selected revision and uses trusted
+publishing to send missing package versions directly to `latest` in dependency order. Publication
+moves one package at a time. A dry run publishes nothing. Only `latest` is maintained.
 
-- **`latest` tracks every capability.** An export or a check that exists here and not in what `npm i <pkg>` gives
-  a stranger is a defect, not a lag — `version-truth-gate` fails on it.
-- **`next` is not a slower `latest`.** It carries versions deliberately held back; it is not where capabilities
-  wait for permission.
-- **A version and its round land in the same commit.** No bump without a row, no row without a bump.
-- **Publishing is a human act** and stays one until #87, where the reasoning for that is recorded.
+**An open line can be ahead of npm.** Its heading carries `— unpublished` while the core version is
+absent from the registry. Record the version and its work in the same commit. A published version
+is immutable. An explicit hold allows additional exports or commands for a package ahead of
+`latest`. The [checks](tools/release-checks/SPEC.md) report those differences, command file
+changes and coverage. They establish neither full behavioral equivalence nor a release date.
+An unreadable registry response cannot establish absence.
+
+**After publication**, verify the target versions, tags, artifacts and provenance. Reconcile the
+line marker against the registry in a reviewed change and rerun the gates. For an interrupted
+release the dispatcher can give a recovery reason. Only measured mid-release differences in the
+two release checks are eligible for recovery. An unverified read or a changed published file blocks it.
+
+This updates the July policy from [#103](https://github.com/thelabmd/UST-Protocol/issues/103)
+with [declared holds](https://github.com/thelabmd/UST-Protocol/commit/a7e37fd799),
+[trusted publishing](https://github.com/thelabmd/UST-Protocol/issues/87) and
+[one maintained tag](https://github.com/thelabmd/UST-Protocol/commit/f9da2aec91).
 
 ## Reference checker (L1) — the audit rev-ladder — CLOSED at rev95
 

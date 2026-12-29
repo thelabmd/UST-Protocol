@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: Apache-2.0
+// @assurance 3 canfail:yes — fixed observations and negative controls for #189, independent of the live registry
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { publication, compareSurface, versionRecorded, canResume, versionOrder } from './policy.mjs';
+
+const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+const { vectors } = JSON.parse(read('vectors.json'));
+const rules = { S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume };
+
+for (const { id, rule, input, expected } of vectors) {
+  test(rule + ' ' + id, () => assert.deepEqual(rules[rule](input), expected));
+}
+
+test('every vector maps to exactly one model, rule and executed implementation, in both directions', () => {
+  const model = read('MODEL.md'), spec = read('SPEC.md');
+  const ids = vectors.map((v) => v.id);
+  assert.equal(new Set(ids).size, ids.length);
+  const rows = spec.split('\n').filter((s) => s.startsWith('| [M'));
+  assert.deepEqual([...model.matchAll(/^## M(\d+)\./gm)].map((m) => 'S' + m[1]), Object.keys(rules));
+  assert.deepEqual([...spec.matchAll(/^## (S\d+)\./gm)].map((m) => m[1]), Object.keys(rules));
+  assert.equal(rows.length, Object.keys(rules).length);
+  for (const [rule, fn] of Object.entries(rules)) {
+    const found = rows.filter((s) => s.startsWith('| [M' + rule.slice(1) + ']'));
+    assert.equal(found.length, 1);
+    const [, , name, symbol, examples] = found[0].split('|').map((v) => v.trim());
+    assert.equal(name, rule);
+    assert.equal(symbol, '\x60' + fn.name + '\x60');
+    const expected = vectors.filter((v) => v.rule === rule).map((v) => v.id);
+    assert.ok(expected.length > 1);
+    assert.deepEqual([...examples.matchAll(/\x60([a-z-]+)\x60/g)].map((m) => m[1]), expected);
+  }
+});
+
+test('a hold cannot excuse different exports at an already published version', () => {
+  const { current, latest } = vectors.find((v) => v.id === 'held-exports').input;
+  assert.equal(compareSurface({ current, latest: { ...latest, version: current.version }, unpublished: true }).result, 'gap');
+  assert.equal(versionOrder('1.0.0', '1.0.0-rc.99'), 1);
+  assert.equal(versionOrder('1.0.0-rc.9', '1.0.0-rc.10'), -1);
+  assert.equal(versionOrder('0.10.1', '0.10.1'), 0);
+});
+
+test('free prose, another version and a non-release section cannot supply a missing row', () => {
+  const { name, version } = vectors.find((v) => v.id === 'ordinary-version').input;
+  for (const changelog of [
+    '## rc.73 line\nSee diarium 0.3.0',
+    '## rc.73 line\n| **diarium 0.3.0-beta** | 283 | Handoff |',
+    '## Notes\n| **diarium 0.3.0** | 283 | Handoff |',
+    '## rc.73 line — unpublished later\n| **diarium 0.3.0** | 283 | Handoff |',
+  ]) assert.equal(versionRecorded({ name, version, changelog }), false);
+});
+
+// Run the actual gate programs with a private PATH and small, real tarballs.
+// The local npm substitute knows only the observations supplied by each example.
+const npmFixture = [
+  '#!/usr/bin/env node',
+  "const fs = require('node:fs');",
+  "const rows = JSON.parse(fs.readFileSync(__dirname + '/responses.json', 'utf8'));",
+  "const command = process.argv.slice(2).filter((s) => !s.startsWith('--')).join(' ');",
+  'const row = rows[command];',
+  'if (!row) process.exit(9);',
+  "if (row.pack) fs.copyFileSync(__dirname + '/' + row.pack, 'fixture.tgz');",
+  'else process.stdout.write(row.raw ?? JSON.stringify(row.json));',
+  'process.exitCode = row.status ?? 0;',
+].join('\n');
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'release-checks-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  mkdirSync(join(root, 'tools/release-checks'), { recursive: true });
+  for (const file of ['npm-drift-check.mjs', 'version-truth-gate.mjs', 'run-ci-locally.mjs', 'lockfile-record-gate.mjs',
+    'release-checks/policy.mjs', 'release-checks/registry.mjs']) {
+    copyFileSync(new URL('../' + file, import.meta.url), join(root, 'tools', file));
+  }
+  writeFileSync(join(bin, 'npm'), npmFixture, { mode: 0o700 });
+  const reply = {}, workspaces = [];
+  const yes = (key, json) => { reply['view ' + key] = { json }; };
+  const missing = { status: 1, json: { error: { code: 'E404' } } };
+  const packageFiles = (path, pkg, text) => {
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'package.json'), JSON.stringify(pkg));
+    writeFileSync(join(path, pkg.bin?.diarium ?? 'index.mjs'), text);
+  };
+  function add(folder, current, localText, latest, publishedText) {
+    const dir = 'packages/' + folder;
+    workspaces.push(dir);
+    packageFiles(join(root, dir), current, localText);
+    const stage = join(root, 'archive', folder);
+    packageFiles(join(stage, 'package'), latest, publishedText);
+    const pack = folder + '.tgz';
+    execFileSync('tar', ['-czf', join(bin, pack), 'package'], { cwd: stage });
+    const spec = latest.name + '@' + latest.version;
+    reply['pack ' + spec] = { pack };
+    reply['view ' + current.name + '@' + current.version + ' version'] =
+      current.version === latest.version ? { json: current.version } : missing;
+    yes(latest.name + ' versions dist-tags', { versions: [latest.version], 'dist-tags': { latest: latest.version } });
+    yes(spec + ' version deprecated', latest.version);
+  }
+
+  const core = { name: 'ust-protocol', version: '1.0.0-rc.73', main: './index.mjs' };
+  const cli = { name: 'diarium', version: '0.3.0', bin: { diarium: './new.mjs' } };
+  const op = { name: '@ust-protocol/operator', version: '0.10.10' };
+  add('core', core, 'export const added = 1;', { ...core, version: '1.0.0-rc.72' }, 'export const earlier = 1;');
+  add('diarium', cli, 'new command', { ...cli, version: '0.2.27', bin: { diarium: './previous.mjs' } }, 'old command');
+  add('operator', op, 'export const kept = 1;', op, 'export const kept = 1;');
+  yes('ust-protocol@1.0.0-rc.36 version deprecated', { version: '1.0.0-rc.36', deprecated: 'test control' });
+  const version = core.version;
+  const lock = { version, packages: { '': { version } } };
+  for (const dir of workspaces) {
+    const pkg = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'));
+    lock.packages[dir] = { version: pkg.version };
+    lock.packages['node_modules/' + pkg.name] = { link: true, resolved: dir };
+  }
+  writeFileSync(join(root, 'package-lock.json'), JSON.stringify(lock));
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ version, workspaces }));
+  // The historical checks require twenty rounds and retain the documented duplicate of 67.
+  const changelog = ['## rc.73 line — unpublished', '| **rc.73**<br>**diarium 0.3.0** | 283 | Handoff |',
+    '| **operator 0.10.10** | 239 | Commands |',
+    ...Array.from({ length: 20 }, (_, i) => '| **rc.73** | ' + (201 - i) + ' | Body |'),
+    '## rc.38 line', '| **rc.38** | 67 | Older |', '## rc.37 line', '| **rc.37** | 67 | Oldest |'].join('\n');
+  const change = (text) => writeFileSync(join(root, 'CHANGELOG.md'), text);
+  change(changelog);
+  const run = (file, ...args) => {
+    writeFileSync(join(bin, 'responses.json'), JSON.stringify(reply));
+    const r = spawnSync(process.execPath, ['tools/' + file + '.mjs', ...args], {
+      cwd: root, encoding: 'utf8', timeout: 45_000,
+      env: { HOME: root, TMPDIR: root, PATH: [bin, dirname(process.execPath), '/usr/bin', '/bin'].join(delimiter) },
+    });
+    assert.ifError(r.error);
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+  return { root, reply, change, changelog, run, missing };
+}
+
+const drift = 'npm-drift-check', truth = 'version-truth-gate';
+
+test('a declared hold keeps the measured gap and recognizes a CLI without index.mjs', (t) => {
+  const { run, change, changelog } = fixture(t);
+  const a = run(drift), b = run(truth);
+  assert.equal(a.status, 0, a.out);
+  assert.match(a.out, /1 published checked, 2 pending, 0 unverified/);
+  assert.equal(b.status, 0, b.out);
+  assert.match(b.out, /diarium: CLI only/);
+  assert.match(b.out, /2 module\(s\) and 1 command\(s\), 1 command entry file\(s\) changed/);
+  assert.match(b.out, /latest lacks 1 observed export/);
+  assert.doesNotMatch(b.out, /no capability gap|what a stranger installs IS|unreadable/i);
+
+  change(changelog.replace(' — unpublished', ''));
+  const marker = run(drift), gap = run(truth);
+  assert.equal(marker.status, 1, marker.out);
+  assert.match(marker.out, /line-marker/);
+  assert.equal(gap.status, 1, gap.out);
+  assert.match(gap.out, /without a declared hold/);
+});
+
+test('a failed exact lookup, malformed success or conflicting E404 never adds a pending version', (t) => {
+  const { reply, run, missing } = fixture(t);
+  const key = 'view @ust-protocol/operator@0.10.10 version';
+  for (const observation of [{ status: 1, json: { error: { code: 'EAI_AGAIN' } } }, { raw: 'invalid' }, missing]) {
+    reply[key] = observation;
+    const r = run(drift);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /0 published checked, 2 pending, 1 unverified/);
+  }
+});
+
+test('an unpublished workspace version still requires an observable live package and tags', (t) => {
+  const { reply, run, missing } = fixture(t);
+  const key = 'view diarium versions dist-tags';
+  const unavailable = { status: 1, json: { error: { code: 'ETIMEDOUT' } } };
+  reply[key] = unavailable;
+  for (const gate of [drift, truth]) {
+    const failed = run(gate);
+    assert.equal(failed.status, 1, failed.out);
+    assert.match(failed.out, /1 unverified/);
+  }
+  reply[key] = { json: { versions: ['0.2.27'], 'dist-tags': {} } };
+  assert.equal(run(drift).status, 1);
+  reply[key] = { json: { versions: null } };
+  for (const gate of [drift, truth]) {
+    const malformed = run(gate);
+    assert.equal(malformed.status, 1, malformed.out);
+    assert.match(malformed.out, /1 unverified/);
+    assert.doesNotMatch(malformed.out, /first publication/);
+  }
+  reply[key] = missing;
+  const first = run(truth);
+  assert.equal(first.status, 0, first.out);
+  assert.match(first.out, /first publication pending/);
+  const pending = run(drift);
+  assert.equal(pending.status, 0, pending.out);
+  assert.match(pending.out, /1 published checked, 2 pending, 0 unverified/);
+});
+
+test('deprecation and archive checks remain binding when a release is held', (t) => {
+  const { reply, root, run } = fixture(t);
+  const k = 'view diarium@0.2.27 version deprecated';
+  const clean = reply[k];
+  reply[k] = { json: { version: '0.2.27', deprecated: 'retired' } };
+  const retired = run(drift);
+  assert.equal(retired.status, 1, retired.out);
+  assert.match(retired.out, /diarium@latest.*deprecated/);
+  reply[k] = { status: 1, raw: '' };
+  const failed = run(drift);
+  assert.equal(failed.status, 1);
+  assert.match(failed.out, /deprecation status unknown/);
+  assert.match(failed.out, /1 unverified tag read/);
+  reply[k] = clean;
+  writeFileSync(join(root, 'packages/operator/index.mjs'), 'changed bytes');
+  const changed = run(drift);
+  assert.equal(changed.status, 1);
+  assert.match(changed.out, /differs from the PUBLISHED artifact.*index.mjs/);
+  reply['pack diarium@0.2.27'] = { pack: 'operator.tgz' };
+  const wrong = run(truth);
+  assert.equal(wrong.status, 1, wrong.out);
+  assert.match(wrong.out, /diarium: unverified latest archive/);
+});
+
+test('a missing CLI entry file blocks comparison even on a declared hold', (t) => {
+  const { root, run } = fixture(t);
+  const file = join(root, 'packages/diarium/package.json');
+  const cli = JSON.parse(readFileSync(file, 'utf8'));
+  cli.bin = './new.mjs';
+  writeFileSync(file, JSON.stringify(cli));
+  const readable = run(truth);
+  assert.equal(readable.status, 0, readable.out);
+  assert.match(readable.out, /1 command\(s\), 1 command entry file\(s\) changed/);
+  cli.bin = './missing.mjs';
+  writeFileSync(file, JSON.stringify(cli));
+  const missing = run(truth);
+  assert.equal(missing.status, 1, missing.out);
+  assert.match(missing.out, /diarium: unverified workspace entry points/);
+  assert.match(missing.out, /1 unverified/);
+});
+
+test('only a lagging latest tag is recoverable for an immutable published version', (t) => {
+  const { reply, run } = fixture(t);
+  const pkg = '@ust-protocol/operator';
+  const key = 'view ' + pkg + ' versions dist-tags';
+  const catalog = reply[key].json;
+  for (const [version, expected] of [['0.10.10', 0], ['0.9.9', 75], ['0.10.11', 1]]) {
+    catalog.versions = [...new Set(['0.10.10', version])];
+    catalog['dist-tags'].latest = version;
+    reply['view ' + pkg + '@' + version + ' version deprecated'] = { json: version };
+    const r = run(drift);
+    assert.equal(r.status, expected, r.out);
+    if (expected) assert.match(r.out, /differs from the released version/);
+  }
+});
+
+test('a matching lock record cannot supply the missing changelog evidence for either 0.x workspace', (t) => {
+  const { run, change, changelog } = fixture(t);
+  change(changelog.replace('diarium 0.3.0', 'operator 0.3.0').replace('operator 0.10.10', 'operator 0.10.100'));
+  const locked = run('lockfile-record-gate'), immutable = run(drift);
+  assert.equal(locked.status, 0, locked.out);
+  assert.equal(immutable.status, 0, immutable.out);
+  const failed = run(truth);
+  assert.equal(failed.status, 1, failed.out);
+  assert.match(failed.out, /2 versions have no CHANGELOG row/);
+  assert.match(failed.out, /diarium@0\.3\.0/);
+  assert.match(failed.out, /@ust-protocol\/operator@0\.10\.10/);
+});
+
+test('a stale published marker is recoverable only when artifact checks succeed', (t) => {
+  const { root, reply, run, change, changelog } = fixture(t);
+  const pkg = join(root, 'packages/core/package.json');
+  const current = JSON.parse(readFileSync(pkg, 'utf8'));
+  current.version = '1.0.0-rc.72';
+  writeFileSync(pkg, JSON.stringify(current));
+  writeFileSync(join(root, 'packages/core/index.mjs'), 'export const earlier = 1;');
+  reply['view ust-protocol@1.0.0-rc.72 version'] = { json: current.version };
+  const published = changelog.replaceAll('rc.73', 'rc.72');
+  change(published.replace(' — unpublished', ''));
+  const aligned = run(drift);
+  assert.equal(aligned.status, 0, aligned.out);
+  const alignment = run(truth);
+  assert.equal(alignment.status, 0, alignment.out);
+  assert.match(alignment.out, /latest lacks 0 observed export/);
+  const file = join(root, 'packages/diarium/package.json');
+  const cli = JSON.parse(readFileSync(file, 'utf8'));
+  cli.bin.extra = cli.bin.diarium;
+  writeFileSync(file, JSON.stringify(cli));
+  const partial = run(truth);
+  assert.equal(partial.status, 75, partial.out);
+  assert.match(partial.out, /without a declared hold/);
+  const available = reply['view @ust-protocol/operator versions dist-tags'];
+  reply['view @ust-protocol/operator versions dist-tags'] = { status: 1, raw: '' };
+  const failed = run(truth);
+  assert.equal(failed.status, 1, failed.out);
+  assert.match(failed.out, /unverified registry metadata/);
+  reply['view @ust-protocol/operator versions dist-tags'] = available;
+  change(published);
+  const stale = run(drift);
+  assert.equal(stale.status, 75, stale.out);
+  assert.match(stale.out, /line-marker/);
+  writeFileSync(join(root, 'packages/core/index.mjs'), 'unexpected change');
+  const changed = run(drift);
+  assert.equal(changed.status, 1, changed.out);
+  assert.match(changed.out, /differs from the PUBLISHED artifact/);
+});
+
+test('recovery distinguishes a measured mid-release gap from an incomplete read in the very same check', (t) => {
+  const { root, reply, run } = fixture(t);
+  mkdirSync(join(root, '.github/workflows'), { recursive: true });
+  const steps = '      - name: fixture\n        run: true\n'.repeat(20);
+  writeFileSync(join(root, '.github/workflows/ci.yml'),
+    steps + '      - name: version truth\n        run: npm run test:version-truth\n');
+  reply['run test:version-truth'] = { status: 75, raw: 'mid-release' };
+  assert.equal(run('run-ci-locally').status, 1);
+  const allowed = run('run-ci-locally', '--resume');
+  assert.equal(allowed.status, 0, allowed.out);
+  assert.match(allowed.out, /1 mid-release gate\(s\) tolerated/);
+  assert.doesNotMatch(allowed.out, /Every local workflow check passed/);
+  reply['run test:version-truth'] = { status: 1, raw: 'unverified' };
+  assert.equal(run('run-ci-locally', '--resume').status, 1);
+});

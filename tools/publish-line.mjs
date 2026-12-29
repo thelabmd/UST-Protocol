@@ -57,10 +57,8 @@ const ORDER = [
 
 const sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] });
 
-// STEP TWO — move the tags, only after every package is on the registry and has been read back. Separate from
-// the publish on purpose: a half-finished line that nothing points at is recoverable by finishing it, while a
-// `latest` moved mid-way puts consumers on a new core with old dependents and nothing says so.
-// STANDING — this is the release procedure, not a defect record: the separation is the design and stays.
+// Historical two-step releases needed a separate promotion. The current workflow
+// invokes the direct latest path below. It never requests this legacy mode.
 if (PROMOTE) {
   const missing = [];
   for (const dir of ORDER) {
@@ -80,7 +78,8 @@ if (PROMOTE) {
     // Move exactly the tags this package ALREADY had. Inventing a tag here would change what `npm i <pkg>`
     // resolves for a package that never used it, which is a consumer-visible change nobody asked for.
     // `npm dist-tag ls` IGNORES --json and prints `tag: version` lines regardless — measured 2026-08-06, and
-    // JSON.parse died on the first character. Parse what the command emits, not what its flag implies.
+    // JSON.parse died on the first character.
+    // CLOSED 2026-08-06 in 2054e72. The legacy path below reads tag names from each text line.
     const tags = sh('npm', ['dist-tag', 'ls', name], ROOT)
       .split('\n').map((l) => l.split(':')[0].trim()).filter(Boolean);
     for (const t of tags) {
@@ -89,7 +88,7 @@ if (PROMOTE) {
     }
     console.log(`   ✓ ${name}@${version} — tags now: ${tags.join(', ')}`);
   }
-  console.log('\nThe line is live. `## rc.67 line — unpublished` in CHANGELOG.md is now false and must change.');
+  console.log('\nLegacy promotion complete. Verify the registry and update the release heading in CHANGELOG.md.');
   process.exit(0);
 }
 
@@ -166,7 +165,7 @@ for (const dir of ORDER) {
 
   if (DRY) { console.log('   (dry run — not published)'); continue; }
 
-  // 2. publish on `rc` ONLY. latest moves in step two, after every package has landed.
+  // Trusted publishing sets latest for each new version in dependency order.
   execFileSync('npm', ['publish', '--tag', 'latest'], { cwd: abs, stdio: 'inherit' });
 
   // 3. read it back from the REGISTRY, not from our own success — WITH BACKOFF. A publish returns before the
@@ -188,8 +187,5 @@ for (const dir of ORDER) {
   published++;
 }
 
-console.log(`\n${DRY ? 'dry run over' : `${published}/${ORDER.length} published on the rc tag`}.`);
-if (!DRY && published === ORDER.length) {
-  console.log('\nNothing points at the new line yet — `latest` is still on the previous one, deliberately.');
-  console.log('The line is on `latest`. There is no second step.');
-}
+if (DRY) console.log('\nDry run complete. No versions were published.');
+else console.log(`\n${published}/${ORDER.length} target versions found on npm, including existing versions. Verify latest and provenance separately.`);
