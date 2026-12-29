@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-// @assurance 3 canfail:yes — fixed observations and negative controls for #189, independent of the live registry
+// @assurance 3 canfail:yes — fixed observations and negative controls, independent of the live registry
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState } from './policy.mjs';
+import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
+  siblingRangeDrift } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const { vectors } = JSON.parse(read('vectors.json'));
-const rules = { S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume, S5: deliveryRecord, S6: deliveryState };
+const rules = {
+  S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume,
+  S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift,
+};
 
 for (const { id, rule, input, expected } of vectors) {
   test(rule + ' ' + id, () => assert.deepEqual(rules[rule](input), expected));
@@ -430,6 +434,34 @@ test('only a lagging latest tag is recoverable for an immutable published versio
     assert.equal(r.status, expected, r.out);
     if (expected) assert.match(r.out, /differs from the released version/);
   }
+});
+
+test('the lock gate detects range-only drift even with correct versions and links', (t) => {
+  const { root, run } = fixture(t);
+  const file = join(root, 'package-lock.json');
+  const lock = JSON.parse(readFileSync(file, 'utf8'));
+  const dir = 'packages/diarium', name = 'ust-protocol';
+  const manifest = join(root, dir, 'package.json');
+  const pkg = JSON.parse(readFileSync(manifest, 'utf8'));
+  pkg.dependencies = { [name]: '^1.0.0-rc.73' };
+  writeFileSync(manifest, JSON.stringify(pkg));
+  lock.packages[dir].dependencies = pkg.dependencies;
+
+  function checkRecord(edit, diagnostic) {
+    const copy = structuredClone(lock);
+    edit(copy.packages);
+    const bytes = JSON.stringify(copy);
+    writeFileSync(file, bytes);
+    const result = run('lockfile-record-gate');
+    assert.equal(result.status, diagnostic ? 1 : 0, result.out);
+    if (diagnostic) assert.match(result.out, diagnostic);
+    assert.equal(readFileSync(file, 'utf8'), bytes);
+  }
+  checkRecord((p) => { p[dir].dependencies[name] = '^1.0.0-rc.72'; }, /diarium: stale dependencies\[ust-protocol\]/);
+  checkRecord((p) => { delete p[dir].dependencies; }, /diarium: missing dependencies\[ust-protocol\]/);
+  checkRecord((p) => { p[dir].dependencies['@ust-protocol/operator'] = '*'; }, /extra dependencies\[@ust-protocol\/operator\]/);
+  checkRecord((p) => { p[''].devDependencies = { diarium: '*' }; }, /root: extra devDependencies\[diarium\]/);
+  checkRecord(() => {});
 });
 
 test('a matching lock record cannot supply the missing changelog evidence for either 0.x workspace', (t) => {

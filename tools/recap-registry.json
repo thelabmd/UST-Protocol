@@ -912,6 +912,10 @@
     {
       "round": 285,
       "no_recap": "Round 285 tracks delivery of the pending release line in #189. The issue stays open for the release decision and consumer checks. Its closing report will carry the signed diary entry."
+    },
+    {
+      "round": 286,
+      "no_recap": "Round 286 follows the lockfile control in #188. The issue stays open for verification and the closing report with its signed diary entry."
     }
   ]
 }

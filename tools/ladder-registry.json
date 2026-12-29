@@ -2628,6 +2628,14 @@
       "code": "tools/release-checks/policy.mjs :: deliveryState",
       "vector": "tools/release-checks/vectors.json :: partial-release",
       "test": "tools/release-checks/checks.test.mjs :: Reconcile the core heading while another version is pending, then check the issue, the maintained tag and both reported sets against the registry."
+    },
+    {
+      "round": 286,
+      "math": "tools/release-checks/MODEL.md :: M7. Workspace dependency records",
+      "spec": "tools/release-checks/SPEC.md :: S7. Workspace dependency records",
+      "code": "tools/release-checks/policy.mjs :: siblingRangeDrift",
+      "vector": "tools/release-checks/vectors.json :: stale-range",
+      "test": "tools/release-checks/checks.test.mjs :: Change only Diarium's recorded range while keeping versions and links intact. Check missing, extra and moved requirements and the matching lock."
     }
   ],
   "first_accounted_round": 76,

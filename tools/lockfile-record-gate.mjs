@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// @assurance 3 canfail:yes — CONSERVATIVE, and deliberately so. The domain is DERIVED (the workspace list comes from
-// package.json and each version from its own manifest, so adding or removing a package moves the domain with no edit
-// here), but this file extracts nothing from enforcing CODE and imports no implementation, which is what grade 2
-// asks for mechanically. Declaring the weaker grade is never a lie; claiming 2 on a manifest read would be one.
+// @assurance 3 canfail:yes — the workspace list and versions come from manifests.
+// The comparison in release-checks/policy.mjs still relies on our own list of dependency fields.
 //
 // Lockfile-record gate — the lockfile's account of OUR OWN packages must be true.
 //
@@ -14,11 +12,10 @@
 // entries. Only ONE was the dependency being patched. Eight were ours, recording versions their own manifests
 // had already passed — `ust-cli` rc.106 against rc.108, `ust-mcp` rc.61 against rc.63, and six more.
 //
-// WHY NOTHING CAUGHT IT, measured in both directions rather than assumed:
-//   · a dependency-range desync   ⇒ `npm ci` REFUSES (EUSAGE, "can only install packages when your package.json
-//     and package-lock.json are in sync"). Covered by npm itself, so this gate does NOT duplicate it.
-//   · a stale workspace VERSION   ⇒ `npm ci` accepts it, exit 0. Nothing in npm, and nothing in this repo, ever
-//     read that field back. That is the uncovered axis, and it is the whole domain of this gate.
+// Round 269 caught an install that could not satisfy the manifest and a stale workspace
+// version that npm accepted. The first result was too narrow to generalize to all ranges.
+// In #188 both Node 20 and 22 loaded rc.73 when the lock alone still said ^1.0.0-rc.72.
+// Check what each consumer recorded about its siblings even when resolution succeeds.
 //
 // AND THE SEVERITY, stated honestly because the first draft of this note overstated it. A workspace is INSTALLED
 // AS A SYMLINK (`"link": true` in the lock, `node_modules/ust-protocol -> ../packages/ust-protocol`), so CI always
@@ -31,8 +28,10 @@
 // and an entry no workspace claims are the same defect seen from either end, and checking one is a sample.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { siblingRangeDrift } from './release-checks/policy.mjs';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
 const rootPkg = read('package.json');
 const lock = read('package-lock.json');
@@ -48,8 +47,9 @@ check(lock.packages?.['']?.version === rootPkg.version,
 
 // (2) every DECLARED workspace: the version, the entry, and the link that makes it a workspace at all
 const declared = new Set(rootPkg.workspaces ?? []);
-for (const ws of declared) {
-  const pkg = read(join(ws, 'package.json'));
+const manifests = new Map([...declared].map((ws) => [ws, read(join(ws, 'package.json'))]));
+const names = new Set([...manifests.values()].map((pkg) => pkg.name));
+for (const [ws, pkg] of manifests) {
   const entry = lock.packages?.[ws];
   check(!!entry, `${ws}: declared as a workspace and ABSENT from the lock — \`npm ci\` would install a tree this repo does not describe`);
   if (!entry) continue;
@@ -67,6 +67,17 @@ for (const key of Object.keys(lock.packages ?? {})) {
   if (!key.startsWith('packages/')) continue;
   check(declared.has(key),
     `${key}: recorded in the lock and NOT a declared workspace — a package removed from package.json still has an entry`);
+}
+
+// (4) The root can also consume a workspace. A correct symlink says nothing about
+// the requirement recorded at either end of the edge (release checks S7).
+for (const [ws, manifest] of [['', rootPkg], ...manifests]) {
+  const entry = lock.packages?.[ws];
+  if (!entry) continue; // already rejected above
+  for (const { field, name, kind } of siblingRangeDrift({ names, manifest, entry })) {
+    fail.push(`${ws || 'root'}: ${kind} ${field}[${name}] in the lock` +
+      ` (manifest ${manifest[field]?.[name] ?? 'absent'}, lock ${entry[field]?.[name] ?? 'absent'})`);
+  }
 }
 
 // CONTROLS — each leg must be able to say NO, proven against a real mutated input rather than asserted in prose.

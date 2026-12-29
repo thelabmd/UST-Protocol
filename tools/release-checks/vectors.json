@@ -213,6 +213,50 @@
         "tracker": {"repo": "thelabmd/UST-Protocol", "delivery": {"issue": "189", "comment": "1", "provenance": ["diarium@0.3.0", "ust-protocol@1.0.0-rc.73"], "install": ["@ust-protocol/operator@0.10.10", "diarium@0.3.0", "ust-protocol@1.0.0-rc.73"]}}
       },
       "expected": "verified"
+    },
+    {
+      "id": "matching-ranges", "rule": "S7",
+      "input": {
+        "names": ["ust-protocol"],
+        "manifest": {"dependencies": {"ust-protocol": "^1.0.0-rc.73", "third-party": "1"}},
+        "entry": {"dependencies": {"ust-protocol": "^1.0.0-rc.73"}}
+      },
+      "expected": []
+    },
+    {
+      "id": "stale-range", "rule": "S7",
+      "input": {
+        "names": ["ust-protocol"],
+        "manifest": {"dependencies": {"ust-protocol": "^1.0.0-rc.73"}},
+        "entry": {"dependencies": {"ust-protocol": "^1.0.0-rc.72"}}
+      },
+      "expected": [{"field": "dependencies", "name": "ust-protocol", "kind": "stale"}]
+    },
+    {
+      "id": "missing-range", "rule": "S7",
+      "input": {
+        "names": ["diarium"], "manifest": {"optionalDependencies": {"diarium": "^0.3.0"}}, "entry": {}
+      },
+      "expected": [{"field": "optionalDependencies", "name": "diarium", "kind": "missing"}]
+    },
+    {
+      "id": "extra-range", "rule": "S7",
+      "input": {
+        "names": ["@ust-protocol/mcp"], "manifest": {}, "entry": {"peerDependencies": {"@ust-protocol/mcp": "*"}}
+      },
+      "expected": [{"field": "peerDependencies", "name": "@ust-protocol/mcp", "kind": "extra"}]
+    },
+    {
+      "id": "moved-range", "rule": "S7",
+      "input": {
+        "names": ["diarium"],
+        "manifest": {"dependencies": {"diarium": "^0.3.0"}},
+        "entry": {"devDependencies": {"diarium": "^0.3.0"}}
+      },
+      "expected": [
+        {"field": "dependencies", "name": "diarium", "kind": "missing"},
+        {"field": "devDependencies", "name": "diarium", "kind": "extra"}
+      ]
     }
   ]
 }

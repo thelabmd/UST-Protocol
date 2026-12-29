@@ -71,6 +71,15 @@ An invalid record, missing evidence for a claim of verification or a closed outs
 hard failure, even in recovery. A stale tag or a stale core heading retains the S4 recovery rules
 while the delivery entry remains open. A dry run changes no entry.
 
+## S7. Workspace dependency records
+
+Derive sibling names from the root workspace list and each package manifest. For the root and
+every workspace compare `dependencies`, `devDependencies`, `optionalDependencies` and
+`peerDependencies` with the corresponding entry in the root lock. For each sibling present on
+either side require the same field and exact range text. Report the consumer, field, sibling
+and discrepancy. A move between fields is one removal and one addition. Keep version, link
+and orphan checks independent. This check never rewrites the lock or selects third-party versions.
+
 ## Evidence
 
 | Model | Rule | Implementation in [policy.mjs](policy.mjs) | Fixed examples in [vectors.json](vectors.json) |
@@ -81,6 +90,7 @@ while the delivery entry remains open. A dry run changes no entry.
 | [M4](MODEL.md#m4-partial-releases) | S4 | `canResume` | `resume-line`, `normal-run`, `failed-probe`, `other-step` |
 | [M5](MODEL.md#m5-one-decision-per-line) | S5 | `deliveryRecord` | `lockfile-only`, `deferred-date`, `missing-review`, `wrong-issue` |
 | [M6](MODEL.md#m6-delivery-evidence) | S6 | `deliveryState` | `dry-run`, `deferred-event`, `partial-release`, `stale-latest`, `unread-tracker`, `awaiting-evidence`, `missing-install`, `verified-delivery` |
+| [M7](MODEL.md#m7-workspace-dependency-records) | S7 | `siblingRangeDrift` | `matching-ranges`, `stale-range`, `missing-range`, `extra-range`, `moved-range` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

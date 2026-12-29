@@ -146,3 +146,19 @@ export function deliveryState({ record, packages, tracker }) {
   if (targets.some((id) => packages[id] !== 'pending') || all.some((id) => packages[id] === 'lagging')) return 'partial';
   return status;
 }
+
+// S7. Enumerate the names a workspace can depend on independently of either record.
+// In particular, a lock-only requirement must survive the projection.
+export function siblingRangeDrift({ names, manifest, entry }) {
+  const drift = [];
+  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    const declared = manifest[field] ?? {}, recorded = entry[field] ?? {};
+    for (const name of names) {
+      const a = Object.hasOwn(declared, name), b = Object.hasOwn(recorded, name);
+      if (!a && !b) continue;
+      if (a && b && typeof declared[name] === 'string' && declared[name] === recorded[name]) continue;
+      drift.push({ field, name, kind: !a ? 'extra' : !b ? 'missing' : 'stale' });
+    }
+  }
+  return drift;
+}

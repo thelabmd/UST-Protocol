@@ -63,3 +63,14 @@ A fresh read can supply one. A saved answer cannot substitute for a failed refre
 
 CI, a packaging rehearsal and skipping an existing version supply none of the missing observations.
 An issue can close after verification without changing the historical link.
+
+## M7. Workspace dependency records
+
+Let `N` be the set of names declared by the workspaces. For each consumer (the root or a
+workspace), project its manifest and its lock entry onto pairs `(dependency field, name in N)`.
+Each projection is a partial map whose values are the declared range strings. The maps must
+have the same domain and agree at every point. A pair on only one side is missing or extra.
+A pair with two different strings is stale, even when both ranges allow the same version.
+
+A workspace link can load the correct local code in all three cases. A successful install
+therefore cannot establish this equality. Third-party resolution is a separate observation.
