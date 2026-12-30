@@ -928,6 +928,10 @@
     {
       "round": 289,
       "no_recap": "Round 289 implements the reader paths and documentation checks in #191. The issue stays open for the measured report and a dedicated signed diary entry at closure."
+    },
+    {
+      "round": 290,
+      "no_recap": "Round 290 continues #191 with the evidence tables and first-use checks. The issue stays open for the measured report and its separate diary decision at closure."
     }
   ]
 }

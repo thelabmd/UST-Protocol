@@ -127,3 +127,42 @@ For each p in G the generator determines a nonempty byte string B(p). Require bo
 W(p) to be defined and equal to B(p) before writing any file. Checking only W after writing
 B loses the distinction between an omitted submission and a correct one. Enumerating only
 the submitted files loses the missing path itself.
+
+## M13. Evidence behind a verdict
+
+For a completed verification with valid integrity, let I be the identity strengths and T
+the time strengths in [F.5.0](../../spec/UST-1.0-formal-model.md#L623-L631). Each pair
+(i, t) in I × T earns exactly one tier. There are six pairs. In particular a time anchor
+alone cannot turn corroboration into authority. The [verification rules](../../spec/UST-1.0.md#L129-L155)
+also distinguish a decided failure (INVALID, tier NONE) from an incomplete determination
+(INDETERMINATE, no tier field). Neither belongs in a table of successful verdicts.
+
+Let E be the independently recorded triples (identity, time, tier). For each published
+view, recover its triples from the visible labels. Require a bijection on (identity, time)
+with E and agreement on the tier at every pair. A repeated pair is an error even if both
+copies give the right answer. Order and emphasis carry no evidence.
+
+The live projection and each view must satisfy this condition separately. Generating every
+view from the same wrong answer would still give perfect agreement among the views.
+
+## M14. First use
+
+In each README a reader can start at the beginning or enter at the verification example
+in the outline. A tier printed in a code sample also counts as a first use.
+For each start s let u(s) be the first reference to a successful tier at or after s.
+A route exists when a visible link to the unique explanation occurs in [s, u(s)].
+A link above the examples can help a sequential reader while missing the reader who
+enters through the outline. A link below the first example is too late for both.
+
+## M15. A guarantee and an example
+
+Let F(i, t) contain the facts established by a successful verification. All six pairs
+include a checked signature. A corroborated or authoritative identity adds a name
+binding under the verifier's policy. An authoritative identity also establishes
+authority. Anchored time adds a time anchor.
+
+The facts common to a nonempty set of pairs are the intersection of their F values.
+A card summarizes **all** pairs for its tier. A particular observation can establish
+more. For example, an anchored observation with corroborated identity has a time
+anchor, but the HIGH card cannot promise one. A correct list of pairs can still
+mislead if its caption promises a stronger fact or the legend reverses the axes.

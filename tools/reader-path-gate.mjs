@@ -7,8 +7,9 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { projectTier, resolveByDiscovery, verify } from 'ust-protocol';
+import { ASSURANCE_AXES, projectTier, resolveByDiscovery, verify } from 'ust-protocol';
 import { verify as standalone } from '../docs/ust-verify.mjs';
+import { readerIntroduction, observationCases, tableCases, descriptionCases, cardCases, checkVerdicts } from './lib/read-verdict-guide.mjs';
 import { altOf } from './lib/readme-image.mjs';
 import { readerSelector, exampleResult } from './release-checks/policy.mjs';
 
@@ -22,7 +23,7 @@ const section = (text, start, end) => {
   assert(offset >= 0 && stop > offset, 'missing section ' + start);
   return text.slice(offset, stop);
 };
-const intro = section(readme, '## ●  Verify two documents', '### If you are an AI agent');
+const intro = readerIntroduction(readme);
 const lightRecipe = read('examples/ust-verify-recipe.md');
 const highRecipe = read('examples/ust-sample-HIGH-recipe.md');
 const cliPage = read('packages/ust-cli/README.md');
@@ -88,15 +89,22 @@ const { verdict } = await resolveByDiscovery(pair, { context: 'data' }, {
 });
 assert(requests.has('/.well-known/ust-witness'), 'discovery stopped before trying the witness');
 assert.equal(verdict.result, 'INDETERMINATE', 'a missing witness cannot establish the domain');
-const tier = (identity, time) => projectTier({ integrity: 'valid', freshness: 'unverified', identity, time });
-assert.equal(tier('corroborated', 'anchored'), 'HIGH');
-assert.equal(tier('authoritative', 'unproven'), 'HIGH');
-assert.equal(tier('authoritative', 'anchored'), 'TOP');
+// The fixtures, projection and published representations have distinct sources.
+const { verdictCases } = readJSON('tools/release-checks/vectors.json');
+const live = ASSURANCE_AXES.identity.flatMap(identity => ASSURANCE_AXES.time.map(time => [
+  identity, time, projectTier({ integrity: 'valid', freshness: 'unverified', identity, time }),
+]));
+checkVerdicts(verdictCases, live, 'projectTier');
+checkVerdicts(verdictCases, tableCases(readme), 'README.md');
+const corePage = read('packages/ust-protocol/README.md');
+readerIntroduction(corePage, 'verify-a-document');
+checkVerdicts(verdictCases, tableCases(corePage), 'package README');
+checkVerdicts(verdictCases, descriptionCases(altOf(readme, 'ust-tiers')), 'tier illustration alt text');
 const publisher = /\(https:\/\/raw\.githubusercontent\.com\/noospheremd\/ust-anchors\/[a-f0-9]{40}\/public-proof\/transcript\.ust\.json\)/;
 const revision = intro.match(publisher)?.[0];
 assert(revision && highRecipe.includes(revision), 'keep the same revision-pinned observation on both paths');
-assert.match(intro, /\[Noosphere observation\].*`VALID:HIGH` when .+`time: anchored`/);
-assert.match(intro, /`VALID:TOP` requires both `identity: authoritative` and `time: anchored`/);
+const anchoredNames = verdictCases.filter(([, t, level]) => t === 'anchored' && level !== 'LIGHT');
+checkVerdicts(anchoredNames, observationCases(intro), 'publisher witness and TOP condition');
 for (const text of [section(readme, '### If you are an AI agent', '## ●  What this is'), agents]) {
   const plain = text.replaceAll('`', '').replace(/\s+/g, ' ');
   assert.match(plain, /key-form.{0,65}VALID:LIGHT offline/i);
@@ -115,7 +123,10 @@ function verifyCLI(doc, result, code, ...args) {
   return stdout;
 }
 for (const [doc, result, code] of [[light, 'VALID:LIGHT', 0], [changed, 'INVALID', 1], [named, 'INDETERMINATE', 2]]) {
-  assert.equal(verify(doc, { context: 'data' }).result, result);
+  const report = verify(doc, { context: 'data' });
+  assert.equal(report.result, result);
+  if (result === 'INDETERMINATE') assert(!Object.hasOwn(report, 'tier'), 'no tier on unresolved evidence');
+  else assert.equal(report.tier, result === 'INVALID' ? 'NONE' : 'LIGHT');
   verifyCLI(doc, result, code);
 }
 verifyCLI(pair, 'INDETERMINATE', 2, '--genesis', 'examples/ust-sample-HIGH-genesis.json', '--no-fork-confirmed');
@@ -134,12 +145,12 @@ for (const suffix of ['', '-light']) {
     return [description, labels];
   };
   references.push(...surfaces('ust-cli'));
-  for (const words of surfaces('ust-tiers')) {
-    assert(words.includes('authoritative identity and anchored time'), 'tier panel lost the TOP requirements');
-  }
+  const panel = 'ust-tiers' + suffix;
+  const tierSvg = read('.github/' + panel + '.svg');
+  checkVerdicts(verdictCases, cardCases(tierSvg), panel + ' visible cards');
+  checkVerdicts(verdictCases, descriptionCases(surfaces('ust-tiers')[0]), panel + ' description');
 }
 assert(references.every(exitLegend), 'CLI help, examples and both rendered themes must agree on all three statuses');
-assert(altOf(readme, 'ust-tiers').includes('authoritative identity and anchored time'));
 assert(cliPage.includes('On its own it cannot establish HIGH'), 'document the limitation of the consumer assertion');
 
 // Scan active installation commands only. Recorded releases and incident histories

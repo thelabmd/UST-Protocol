@@ -213,3 +213,42 @@ export function submittedArtwork({ expected, indexed, working }) {
   const target = bytes(expected);
   return !!target?.length && bytes(indexed)?.equals(target) === true && bytes(working)?.equals(target) === true;
 }
+
+// S13. Compare the bindings, including cardinality. A duplicate cannot stand in for a missing pair.
+export function verdictCoverage({ expected, observed }) {
+  if (!Array.isArray(expected) || !expected.length ||
+      !Array.isArray(observed) || observed.length !== expected.length) return false;
+  const triple = row => Array.isArray(row) && row.length === 3 &&
+    row.every(value => typeof value === 'string' && /^[a-z-]+$/i.test(value));
+  if (!expected.every(triple) || !observed.every(triple)) return false;
+  const pairs = new Map();
+  for (const [identity, time, tier] of expected) {
+    const key = identity + '/' + time;
+    if (pairs.has(key)) return false;
+    pairs.set(key, tier);
+  }
+  for (const [identity, time, tier] of observed) {
+    const key = identity + '/' + time;
+    if (!pairs.has(key) || pairs.get(key) !== tier) return false;
+    pairs.delete(key);
+  }
+  return pairs.size === 0;
+}
+
+// S14. An earlier link is invisible to a reader arriving from the outline.
+export function guideAtEntry({ starts, uses, links, targets }) {
+  return targets === 1 && starts.length > 0 && starts.every(start => {
+    const first = uses.find(at => at >= start);
+    return first !== undefined && links.some(at => at >= start && at <= first);
+  });
+}
+
+// S15. Facts established by every pair. A specific observation can have more evidence.
+export function commonEvidence({ pairs }) {
+  if (!Array.isArray(pairs) || !pairs.length) return null;
+  const facts = ['signature'];
+  if (pairs.every(([i]) => i === 'corroborated' || i === 'authoritative')) facts.push('name binding');
+  if (pairs.every(([i]) => i === 'authoritative')) facts.push('authority');
+  if (pairs.every(([, t]) => t === 'anchored')) facts.push('time anchor');
+  return facts;
+}

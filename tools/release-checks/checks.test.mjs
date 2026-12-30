@@ -6,16 +6,20 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { altOf } from '../lib/readme-image.mjs';
+import { readerIntroduction, observationCases, tableCases, descriptionCases, cardCases, checkVerdicts } from '../lib/read-verdict-guide.mjs';
 import { listTools } from '../../packages/ust-mcp/index.mjs';
 import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
-  siblingRangeDrift, publishAction, reviewCommand, readerSelector, exampleResult, submittedArtwork } from './policy.mjs';
+  siblingRangeDrift, publishAction, reviewCommand, readerSelector, exampleResult, submittedArtwork,
+  verdictCoverage, guideAtEntry, commonEvidence } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
-const { vectors } = JSON.parse(read('vectors.json'));
+const { vectors, verdictCases } = JSON.parse(read('vectors.json'));
 const rules = {
   S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume,
   S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift, S8: publishAction, S9: reviewCommand,
   S10: readerSelector, S11: exampleResult, S12: submittedArtwork,
+  S13: verdictCoverage, S14: guideAtEntry, S15: commonEvidence,
 };
 
 for (const { id, rule, input, expected } of vectors) {
@@ -777,4 +781,109 @@ test('the reference verdict controls agreement between the program and the page'
   const { input } = vectors.find(v => v.id === 'shared-mistake');
   assert.equal(exampleResult(input), false);
   assert.equal(exampleResult({ ...input, output: input.expected, printed: input.expected }), true);
+});
+
+// #191. Use the actual submitted files as the positive controls. Change a single
+// relation, or the same relation everywhere, without deriving answers from the page.
+const guideRoot = read('../../README.md');
+const guidePackage = read('../../packages/ust-protocol/README.md');
+const guideSvg = suffix => read('../../.github/ust-tiers' + suffix + '.svg');
+const guideDesc = svg => svg.match(/<desc\b[^>]*>([\s\S]*?)<\/desc>/)[1];
+const swapTiers = text => text.replace(/VALID:(?:HIGH|TOP)/g, verdict =>
+  verdict === 'VALID:HIGH' ? 'VALID:TOP' : 'VALID:HIGH');
+
+for (const [view, page] of [['root', guideRoot], ['package', guidePackage]]) {
+  test(view + ' verdicts follow named axes, including the two different HIGH cases', () => {
+    const matches = text => verdictCoverage({ expected: verdictCases, observed: tableCases(text) });
+    assert(matches(page));
+    assert(!matches(swapTiers(page)));
+    const flipped = page.replace(/\| `corroborated` \|/g, '| `authoritative` |')
+      .replace(/\| `authoritative` \| `VALID:HIGH` \| `VALID:TOP`/, '| `corroborated` | `VALID:HIGH` | `VALID:TOP`');
+    assert(!matches(flipped), 'labels swapped but all six verdicts still present');
+    assert(!matches(page.replace('`unproven` | `anchored`', '`anchored` | `unproven`')));
+    assert.throws(() => matches(page.replace(/<!-- ust:verdict-table -->[\s\S]*?<!-- \/ust:verdict-table -->/, '')));
+  });
+}
+
+test('consistent mistakes in both tables, visible panels and accessible descriptions still fail', () => {
+  const views = [
+    [guideRoot, tableCases], [guidePackage, tableCases],
+    [altOf(guideRoot, 'ust-tiers'), descriptionCases],
+    ...['', '-light'].flatMap(s => [[guideSvg(s), cardCases], [guideDesc(guideSvg(s)), descriptionCases]]),
+  ];
+  for (const [text, parse] of views) {
+    checkVerdicts(verdictCases, parse(text), 'original');
+    const changed = parse(swapTiers(text));
+    assert.throws(() => checkVerdicts(verdictCases, changed, 'swapped'), /swapped disagrees/);
+  }
+});
+
+test('moving an accurate evidence label across SVG cards changes its meaning', () => {
+  const svg = guideSvg('');
+  const moved = svg.replace(/<text x="[\d.]+" y="([\d.]+)"([^>]*)>authoritative \+ anchored</,
+    '<text x="340" y="$1"$2>authoritative + anchored<');
+  assert.throws(() => checkVerdicts(verdictCases, cardCases(moved), 'moved'), /disagrees/);
+});
+
+test('first use survives emphasis and edited prose, including direct entry from the outline', () => {
+  assert(readerIntroduction(guideRoot));
+  const heading = '## ●  Verify two documents';
+  const link = '[Read the results](#understand-the-result)';
+  const example = 'The first document earns VALID:LIGHT.';
+  const table = '### Understand the result\n\n| Identity / time | `unproven` | `anchored` |';
+  const page = [heading, link, example, table].join('\n\n');
+  const formatted = page.replace(heading, '## ●  Verify **two** documents')
+    .replace(link, 'Before you start, ' + link + '.').replace(example, 'Expected result: `VALID:LIGHT`.');
+  assert(readerIntroduction(formatted).includes('Before you start'));
+  const absent = page.replace(link, '');
+  for (const changed of [
+    absent, absent.replace(heading, link + '\n\n' + heading),
+    absent.replace(example, example + '\n' + link),
+    page.replace(link, '[Read](#wrong-target)'),
+    page.replace(link, '<!-- ' + link + ' -->'),
+    page.replace(link, '`' + link + '`'),
+    page.replace(link, '![diagram](#understand-the-result)'),
+    page.replace(link, '\n```md\n' + link + '\n```\n'),
+    'Compare HIGH and TOP.\n\n' + page,
+    page.replace('### Understand the result', '### Understand the result\n\n### Something else'),
+    page + '\n## Understand the result\n',
+  ]) assert.throws(() => readerIntroduction(changed), /verdict guide|guide link/);
+});
+
+test('the card heading and axis order belong to the claim', () => {
+  const panel = guideSvg('');
+  const summary = guideDesc(panel);
+  const caption = 'signature · name binding';
+  const claims = [
+    [cardCases, panel.replace(summary, ''), 'identity + time', 'time + identity'],
+    [cardCases, panel, caption, 'signature · time anchor'],
+    [descriptionCases, summary, 'identity + time', 'time + identity'],
+    [descriptionCases, summary, 'signature, name binding', 'signature, authority'],
+  ];
+  for (const [parse, source, before, after] of claims) {
+    const changed = source.replace(before, after);
+    assert.notEqual(changed, source);
+    assert.throws(() => parse(changed), /evidence axes|summary disagrees/);
+  }
+});
+
+test('one anchored publisher witness cannot establish authoritative identity', () => {
+  const intro = readerIntroduction(guideRoot);
+  const anchored = verdictCases.filter(([, t, level]) => t === 'anchored' && level !== 'LIGHT');
+  const matches = text => verdictCoverage({ expected: anchored, observed: observationCases(text) });
+  assert(matches(intro));
+  assert(!matches(intro.replace('identity: corroborated', 'identity: authoritative')));
+  assert(!matches(intro.replace('identity: authoritative', 'identity: corroborated')));
+  assert(!matches(intro.replace('time: anchored', 'time: unproven')));
+  assert.throws(() => matches(intro.replace('`identity: corroborated`', 'no information')), /one value/);
+});
+
+test('the package reader sees a working link before the example prints any tiers', () => {
+  const section = text => readerIntroduction(text, 'verify-a-document');
+  assert.match(section(guidePackage), /#trust-tiers/);
+  const link = '[Table](#trust-tiers)';
+  const example = '```js\n// VALID:HIGH\n```';
+  const page = ['## Verify a document', link, example, '## Trust tiers', '| Identity / time | A | B |'].join('\n\n');
+  assert(section(page));
+  assert.throws(() => section(page.replace(link, '').replace(example, example + '\n' + link)), /verdict guide/);
 });

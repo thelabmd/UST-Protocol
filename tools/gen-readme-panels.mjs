@@ -6,6 +6,7 @@
 // --check compares both the artwork and the image descriptions without writing either.
 import { readFileSync } from 'node:fs';
 import { imageBlock, imageRe, emitArtwork } from './lib/readme-image.mjs';   // ONE place knows how a README illustration is written
+import { tierCard, tierDescription, withVerdictTable } from './lib/verdict-guide.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -102,22 +103,21 @@ panel('ust-anatomy', 'A TRANSCRIPT — SELF-CONTAINED, VERIFIES ANYWHERE',
 
 // ── 2. TIERS — the verdict ladder (each rung EARNED, the verdict carries its tier) ──
 panel('ust-tiers', 'TRUST IS GRADUATED, AND THE VERDICT CARRIES ITS TIER — A CONFORMING VERIFIER NEVER SAYS A BARE VALID:',
-  'The verdict carries the earned tier. VALID:LIGHT checks signed data under the carried key of a key-form observation. A name claim needs evidence. VALID:HIGH binds the name to the key under the verifier’s policy. Check the identity strength and the basis for any override. VALID:TOP requires both authoritative identity and anchored time. The anchor proves the data existed by a point in time. Stream completeness is a separate range verdict. INVALID means a check failed. INDETERMINATE means a required claim remains unresolved.',
-  (P) => {
+  tierDescription, (P) => {
   const cols = [
-    { x: 24, top: 150, chip: 'VALID:LIGHT', c: TEXT, name: 'signed data under the carried key', rows: ['key-form observation', 'claimed time frame', 'offline verification'] },
-    { x: 312, top: 110, chip: 'VALID:HIGH', c: VALUE, name: 'a name bound to the signing key', rows: ['genesis and key log', 'check the witness', 'check consumer policy'] },
-    { x: 600, top: 70, chip: 'VALID:TOP', c: OK, name: 'authoritative identity and anchored time', rows: ['check inclusion and anchor', 'data existed by this time', 'completeness is separate'] },
+    { x: 24, top: 150, c: TEXT, ...tierCard('LIGHT') },
+    { x: 312, top: 110, c: VALUE, ...tierCard('HIGH') },
+    { x: 600, top: 70, c: OK, ...tierCard('TOP') },
   ];
+  P.t(28, 76, 'Read each pair as identity + time', LABEL, 'font-size="13"');
   const BOT = 320, CW = 256;
   for (const col of cols) {
-    P.rect(col.x, col.top, CW, BOT - col.top, `rx="8" fill="none" stroke="${SEP}" stroke-width="1.2"`);
+    P.rect(col.x, col.top, CW, BOT - col.top, `class="tier-card" rx="8" fill="none" stroke="${SEP}" stroke-width="1.2"`);
     P.chip(col.x + 14, col.top + 26, col.chip, col.c);
-    // name wraps to two lines max — greedy ≤27 chars INCLUDING the joining space (13px mono ≈ 7.83px/char → 27ch = 212px < the 228px inner width)
-    const words = col.name.split(' '); let l1 = '', l2 = '';
-    for (const w2 of words) ((l1.length + (l1 ? 1 : 0) + w2.length) <= 27 && !l2 ? l1 += (l1 ? ' ' : '') + w2 : l2 += (l2 ? ' ' : '') + w2);
-    P.t(col.x + 14, col.top + 56, l1, TEXT, 'font-size="13"');
-    if (l2) P.t(col.x + 14, col.top + 74, l2, TEXT, 'font-size="13"');
+    for (let i = 0; i < col.facts.length; i += 2) {
+      P.t(col.x + 14, col.top + 56 + 9 * i, col.facts.slice(i, i + 2).join(' · '),
+        TEXT, 'class="tier-facts" font-size="13"');
+    }
     col.rows.forEach((r, i) => { P.t(col.x + 14, col.top + 100 + i * 22, '·', LABEL, 'font-size="13"'); P.t(col.x + 28, col.top + 100 + i * 22, r, LABEL, 'font-size="13"'); });
   }
   P.t(288, 200, '▶', TITLE, 'font-size="17"'); P.t(576, 160, '▶', TITLE, 'font-size="17"');
@@ -276,5 +276,7 @@ for (const { name, alt } of PANELS) {
   if (!re.test(readme)) { console.error('  ✗ README has no image tag for .github/' + name + '.svg — add one or fix the panel name'); process.exit(1); }
   readme = readme.replace(re, imageBlock(name, alt));
 }
-emitArtwork(readmePath, readme);
-console.log('  ✓ six README panels and their descriptions, including the actual CLI help');
+const packagePath = new URL('../packages/ust-protocol/README.md', import.meta.url);
+emitArtwork(readmePath, withVerdictTable(readme));
+emitArtwork(packagePath, withVerdictTable(readFileSync(packagePath, 'utf8')));
+console.log('  ✓ six README panels, their descriptions and both verdict tables');

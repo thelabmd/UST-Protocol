@@ -140,6 +140,47 @@ with both the Git index and disk. Reject an absent or stale copy even if the oth
 is correct. Run the comparison before any rewriting command in the spec sync step.
 Only the explicit generation path may write the artwork.
 
+## S13. Evidence behind a verdict
+
+Record the answers for every identity and time pair in `verdictCases` in the independent
+[vector file](vectors.json). Check coverage against both assurance axes and compare
+`projectTier` with these answers at valid integrity. The display generator uses the
+projection and must not read the recorded answers.
+
+Read the identity rows and time headers of both Markdown tables, the verdict and pairs
+of each card in both SVG themes, each image description and the README alternative text.
+Each view must assign the expected tier once to each pair. Reject missing, repeated,
+unknown or contradictory bindings. Compare the examples with the separate S11 answers.
+Check the tier field as well as the result for the offline success, failure and
+unresolved name. No live publisher is needed for these checks.
+
+The matrix only describes valid results. Keep the distinction between a key and a
+publisher name, consumer overrides and the meaning of a time bound in the accompanying
+explanation. Editors review this prose. A finite set of pairs cannot check arbitrary
+natural language.
+
+## S14. First use
+
+In each README keep the outline entry for verification. A visible link must lead to the
+unique heading containing the checked table. Check the first tier reference from the
+top and from the examples heading separately, including results shown in code. Ignore
+links in comments or code. Inline emphasis must not change the route. Keep the two
+root example links and explain why the second can have anchored time and still earn HIGH.
+
+## S15. A guarantee and an example
+
+For every card, read the verdict, its evidence pairs and the common facts shown in
+its heading. Check the same three parts of each accessible description. Use the
+controlled labels `signature`, `name binding`, `authority` and `time anchor` for the
+intersection in M15. Require the legend to identify the first coordinate as identity
+and the second as time. Check these fields independently of the surrounding prose.
+
+Read the identity and time fields in the two-document introduction. The observation
+uses the publisher's own witness. When the time proof verifies, the pair is
+`corroborated` and `anchored` and the result is HIGH. The explanation of TOP must
+require `authoritative` and `anchored`. Check the example and the condition against
+the corresponding S13 cases. Do not treat either statement as a live observation.
+
 ## Evidence
 
 | Model | Rule | Implementation in [policy.mjs](policy.mjs) | Fixed examples in [vectors.json](vectors.json) |
@@ -156,6 +197,9 @@ Only the explicit generation path may write the artwork.
 | [M10](MODEL.md#m10-reader-package-selection) | S10 | `readerSelector` | `bare-package`, `scoped-latest`, `legacy-selector`, `other-package` |
 | [M11](MODEL.md#m11-reproducing-a-printed-result) | S11 | `exampleResult` | `matching-verdict`, `wrong-promise`, `wrong-output`, `shared-mistake`, `failed-process`, `missing-result` |
 | [M12](MODEL.md#m12-submitted-artwork) | S12 | `submittedArtwork` | `matching-panel`, `missing-panel`, `untracked-panel`, `stale-panel`, `regenerated-panel` |
+| [M13](MODEL.md#m13-evidence-behind-a-verdict) | S13 | `verdictCoverage` | `reordered-pairs`, `swapped-verdicts`, `missing-pair`, `duplicate-pair`, `unknown-pair`, `duplicate-answer`, `empty-table` |
+| [M14](MODEL.md#m14-first-use) | S14 | `guideAtEntry` | `both-entries`, `separate-links`, `late-link`, `outline-miss`, `earlier-use`, `broken-target`, `ambiguous-target`, `missing-use` |
+| [M15](MODEL.md#m15-a-guarantee-and-an-example) | S15 | `commonEvidence` | `signature-only`, `name-guarantee`, `top-guarantees`, `one-observation`, `authority-without-time`, `no-guarantee` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

@@ -45,6 +45,8 @@ npm i ust-protocol@latest
 
 ## Verify a document
 
+Use the [trust tiers](#trust-tiers) to interpret the result.
+
 ```js
 import { verify } from 'ust-protocol';
 
@@ -131,14 +133,20 @@ attributing it to a publisher, and check time before relying on a deadline.
 
 ## Trust tiers
 
-| Tier | You also supply | You learn |
-|------|-----------------|-----------|
-| **LIGHT** | a key-form observation | the signed data and key agree, with a claimed time frame |
-| **HIGH** | the chain and sufficient name evidence under your policy | identity may be `corroborated` or `authoritative`. Check for an explicit consumer override |
-| **TOP** | authoritative identity and anchored time | the document existed by a proven point in time |
+For a valid document, read the reported `identity` down the left and `time` across the top.
 
-A name-form observation can be `INDETERMINATE` on its own. A corroborated name with verified
-time still gives HIGH. Stream completeness is a separate range verdict.
+<!-- ust:verdict-table -->
+| Identity / time | `unproven` | `anchored` |
+| --- | --- | --- |
+| `self-asserted` | `VALID:LIGHT` | `VALID:LIGHT` |
+| `corroborated` | `VALID:HIGH` | `VALID:HIGH` |
+| `authoritative` | `VALID:HIGH` | `VALID:TOP` |
+<!-- /ust:verdict-table -->
+
+A key-form observation can be checked offline. A publisher name needs evidence linking it
+to the signing key. A name-form observation on its own can give `INDETERMINATE`. Check for a
+consumer override (`independently_verified: false`). An anchor proves the data existed by
+a point in time. Stream completeness is a separate range verdict.
 
 ## Discover the publisher's evidence
 

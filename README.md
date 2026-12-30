@@ -53,7 +53,7 @@ gives you — verification is your right, not your duty. The day you need to —
   Compare that bound with the time of a decision.
 - **trace a reading** — verify the signature and check what evidence connects the key to its publisher.
 - [**answer an audit, a claim, a post-mortem**](https://github.com/thelabmd/UST-Protocol/issues/79) — replay exactly what was known
-  at that moment, and show how strongly it is proven (`VALID:LIGHT → HIGH → TOP`).
+  at that moment, and show what the available evidence proves.
 
 The document carries the signed state. A verifier can also use public records to check the publisher's name
 and the evidence for time.
@@ -61,11 +61,12 @@ and the evidence for time.
 ## ●  Verify two documents
 
 Open the [verifier](https://verify.ustprotocol.com/) and paste each JSON document in turn.
+[How to read the verdict](#how-to-read-the-verdict) explains what each result means.
 
-1. The [LIGHT example](./examples/ust-sample-LIGHT.json) returns `VALID:LIGHT` offline. The signature binds the data to a key.
-2. The [Noosphere observation](https://raw.githubusercontent.com/noospheremd/ust-anchors/0e37e0a8f48f51efb9a225b8143d2da941ad8db8/public-proof/transcript.ust.json) returns `VALID:HIGH` when the verifier confirms the link between the key and the name using the publisher’s public records. If the [time proof](https://github.com/noospheremd/ust-anchors/blob/0e37e0a8f48f51efb9a225b8143d2da941ad8db8/public-proof/README.md#L30-L54) verifies, you will also see `time: anchored`.
+1. **Does the signature match the data?** The [LIGHT example](./examples/ust-sample-LIGHT.json) returns `VALID:LIGHT` offline. The signature binds the data to a key.
+2. **Can we link a signing key to a publisher?** The [Noosphere observation](https://raw.githubusercontent.com/noospheremd/ust-anchors/0e37e0a8f48f51efb9a225b8143d2da941ad8db8/public-proof/transcript.ust.json) returns `VALID:HIGH` when the verifier confirms the link between the key and the name using the publisher’s public records. The publisher’s own witness supports `identity: corroborated`. If the [time proof](https://github.com/noospheremd/ust-anchors/blob/0e37e0a8f48f51efb9a225b8143d2da941ad8db8/public-proof/README.md#L30-L54) verifies, you will also see `time: anchored`.
 
-`VALID:TOP` requires both `identity: authoritative` and `time: anchored`. Noosphere’s own witness log supports `corroborated` identity, so this example stays at HIGH.
+**Why does the second example stop at HIGH?** `VALID:TOP` requires both `identity: authoritative` and `time: anchored`. An anchor cannot turn corroboration into authority.
 
 For Node, install `ust-protocol` with `npm i ust-protocol`. Run this from the repository root in an ES module.
 
@@ -170,23 +171,35 @@ now. Not one flattering "yes" — a measured answer to *"how strongly is this pr
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/ust-tiers.svg">
   <source media="(prefers-color-scheme: light)" srcset=".github/ust-tiers-light.svg">
-  <img alt="The verdict carries the earned tier. VALID:LIGHT checks signed data under the carried key of a key-form observation. A name claim needs evidence. VALID:HIGH binds the name to the key under the verifier’s policy. Check the identity strength and the basis for any override. VALID:TOP requires both authoritative identity and anchored time. The anchor proves the data existed by a point in time. Stream completeness is a separate range verdict. INVALID means a check failed. INDETERMINATE means a required claim remains unresolved." src=".github/ust-tiers-light.svg">
+  <img alt="For a valid document, read each pair as identity + time. VALID:LIGHT (signature) for self-asserted + unproven or self-asserted + anchored. VALID:HIGH (signature, name binding) for corroborated + unproven or corroborated + anchored or authoritative + unproven. VALID:TOP (signature, name binding, authority, time anchor) for authoritative + anchored. A key alone cannot confirm a publisher name. Check the basis for any consumer override. An anchor proves the data existed by a point in time. Stream completeness is separate. INVALID means a check failed. INDETERMINATE means a required claim remains unresolved." src=".github/ust-tiers-light.svg">
 </picture>
 
-| verdict | what is proven |
-|---|---|
-| `VALID:LIGHT` | the exact bytes · the signing key · the claimed time frame. Identity is the key itself (a self-certifying `sha256:` shard = key-form `domain_shard`); a name-form `domain_shard` (a real domain) is a domain claim the floor cannot confirm → `INDETERMINATE`, never a bare `VALID:LIGHT`. |
-| `VALID:HIGH` | The name is bound to the signing key. A checked publisher witness can support `corroborated` identity. Independent evidence can establish `authoritative` identity. When a consumer accepts its own assertion, the result records `independently_verified: false`. |
-| `VALID:TOP` | Requires both `authoritative` identity and `anchored` time. The anchor establishes that the committed data existed **by** a point in time. Stream completeness is a separate **range** verdict (`verifyStream`). |
-| `INVALID` | a definite, deterministic failure (specific `E-*` codes) |
-| `INDETERMINATE` | a dependency was unreachable, or an optional algorithm is unimplemented — *cannot decide* is never conflated with *forged* |
+### How to read the verdict
 
-There is a fourth tier below `LIGHT`, and it is deliberately absent from that table: **`NONE`**. The tier is a
-projection over what a document *earned* — `NONE ≺ LIGHT ≺ HIGH ≺ TOP` — and `NONE` is the answer it gives for a
-state that does not clear the integrity floor. It ranks a **state**, not a verdict, so it never appears as one:
-there is no `INVALID:NONE`, and a refusal carries no tier at all. Nor is it "unknown" — *decided: earned nothing*
-and *could not decide* are different answers, and the second is `INDETERMINATE`. Keeping the two apart is what
-stops "I could not tell" from being read as "I checked, and there is nothing."
+For a valid document, find `identity` on the left and `time` along the top.
+Anchored time can accompany any of the three successful verdicts.
+
+<!-- ust:verdict-table -->
+| Identity / time | `unproven` | `anchored` |
+| --- | --- | --- |
+| `self-asserted` | `VALID:LIGHT` | `VALID:LIGHT` |
+| `corroborated` | `VALID:HIGH` | `VALID:HIGH` |
+| `authoritative` | `VALID:HIGH` | `VALID:TOP` |
+<!-- /ust:verdict-table -->
+
+A key-form `domain_shard` identifies the signing key itself. A domain name needs evidence linking it to that key.
+A checked publisher witness can corroborate the name. Independent evidence can establish authority.
+If a consumer accepts its own assertion, the report records `independently_verified: false`.
+
+An anchor proves the committed data existed **by** a point in time. Stream completeness is a
+separate range verdict (`verifyStream`).
+
+The full order is `NONE ≺ LIGHT ≺ HIGH ≺ TOP`. Two results fall outside the table of successful verdicts.
+
+- `INVALID` means a definite failure (`E-*`). The report carries `tier: "NONE"`. The result string
+  is always `INVALID`, never `INVALID:NONE`.
+- `INDETERMINATE` means the verifier could not decide. There is no `tier` field. A name without
+  the required evidence can give this result even when the signature checks out.
 
 One signal the protocol never emits: **"true."** UST proves *fixation, not truth* — a publisher committed to
 these bytes at this time and cannot silently rewrite them. Whether the reading was *correct* is out of scope by

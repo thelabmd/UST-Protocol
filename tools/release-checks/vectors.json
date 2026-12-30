@@ -520,6 +520,119 @@
         "working": "panel"
       },
       "expected": false
+    },
+    {
+      "id": "reordered-pairs", "rule": "S13",
+      "input": {"expected": [["corroborated", "anchored", "HIGH"], ["authoritative", "anchored", "TOP"]], "observed": [["authoritative", "anchored", "TOP"], ["corroborated", "anchored", "HIGH"]]},
+      "expected": true
+    },
+    {
+      "id": "swapped-verdicts", "rule": "S13",
+      "input": {"expected": [["corroborated", "anchored", "HIGH"], ["authoritative", "anchored", "TOP"]], "observed": [["corroborated", "anchored", "TOP"], ["authoritative", "anchored", "HIGH"]]},
+      "expected": false
+    },
+    {
+      "id": "missing-pair", "rule": "S13",
+      "input": {"expected": [["corroborated", "anchored", "HIGH"], ["authoritative", "anchored", "TOP"]], "observed": [["authoritative", "anchored", "TOP"]]},
+      "expected": false
+    },
+    {
+      "id": "duplicate-pair", "rule": "S13",
+      "input": {"expected": [["corroborated", "anchored", "HIGH"], ["authoritative", "anchored", "TOP"]], "observed": [["authoritative", "anchored", "TOP"], ["authoritative", "anchored", "TOP"]]},
+      "expected": false
+    },
+    {
+      "id": "unknown-pair", "rule": "S13",
+      "input": {"expected": [["corroborated", "anchored", "HIGH"], ["authoritative", "anchored", "TOP"]], "observed": [["corroborated", "anchored", "HIGH"], ["unverified", "anchored", "TOP"]]},
+      "expected": false
+    },
+    {
+      "id": "duplicate-answer", "rule": "S13",
+      "input": {"expected": [["authoritative", "anchored", "TOP"], ["authoritative", "anchored", "TOP"]], "observed": [["authoritative", "anchored", "TOP"], ["authoritative", "anchored", "TOP"]]},
+      "expected": false
+    },
+    {
+      "id": "empty-table", "rule": "S13",
+      "input": {"expected": [], "observed": []},
+      "expected": false
+    },
+    {
+      "id": "both-entries", "rule": "S14",
+      "input": {"starts": [0, 40], "uses": [70, 92], "links": [51], "targets": 1},
+      "expected": true
+    },
+    {
+      "id": "separate-links", "rule": "S14",
+      "input": {"starts": [0, 40], "uses": [22, 70], "links": [12, 51], "targets": 1},
+      "expected": true
+    },
+    {
+      "id": "late-link", "rule": "S14",
+      "input": {"starts": [0, 40], "uses": [70], "links": [80], "targets": 1},
+      "expected": false
+    },
+    {
+      "id": "outline-miss", "rule": "S14",
+      "input": {"starts": [0, 40], "uses": [70], "links": [12], "targets": 1},
+      "expected": false
+    },
+    {
+      "id": "earlier-use", "rule": "S14",
+      "input": {"starts": [0, 40], "uses": [22, 70], "links": [51], "targets": 1},
+      "expected": false
+    },
+    {
+      "id": "broken-target", "rule": "S14",
+      "input": {"starts": [0, 40], "uses": [70], "links": [51], "targets": 0},
+      "expected": false
+    },
+    {
+      "id": "ambiguous-target", "rule": "S14",
+      "input": {"starts": [0, 40], "uses": [70], "links": [51], "targets": 2},
+      "expected": false
+    },
+    {
+      "id": "missing-use", "rule": "S14",
+      "input": {"starts": [0, 40], "uses": [], "links": [51], "targets": 1},
+      "expected": false
+    },
+    {
+      "id": "signature-only", "rule": "S15",
+      "input": {"pairs": [["self-asserted", "unproven"], ["self-asserted", "anchored"]]},
+      "expected": ["signature"]
+    },
+    {
+      "id": "name-guarantee", "rule": "S15",
+      "input": {"pairs": [["corroborated", "unproven"], ["corroborated", "anchored"], ["authoritative", "unproven"]]},
+      "expected": ["signature", "name binding"]
+    },
+    {
+      "id": "top-guarantees", "rule": "S15",
+      "input": {"pairs": [["authoritative", "anchored"]]},
+      "expected": ["signature", "name binding", "authority", "time anchor"]
+    },
+    {
+      "id": "one-observation", "rule": "S15",
+      "input": {"pairs": [["corroborated", "anchored"]]},
+      "expected": ["signature", "name binding", "time anchor"]
+    },
+    {
+      "id": "authority-without-time", "rule": "S15",
+      "input": {"pairs": [["authoritative", "unproven"]]},
+      "expected": ["signature", "name binding", "authority"]
+    },
+    {
+      "id": "no-guarantee", "rule": "S15",
+      "input": {"pairs": []},
+      "expected": null
     }
+  ],
+  "verdictCases": [
+    ["self-asserted", "unproven", "LIGHT"],
+    ["self-asserted", "anchored", "LIGHT"],
+    ["corroborated", "unproven", "HIGH"],
+    ["corroborated", "anchored", "HIGH"],
+    ["authoritative", "unproven", "HIGH"],
+    ["authoritative", "anchored", "TOP"]
   ]
 }

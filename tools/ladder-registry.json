@@ -2660,6 +2660,14 @@
       "code": "tools/release-checks/policy.mjs :: exampleResult",
       "vector": "tools/release-checks/vectors.json :: shared-mistake",
       "test": "tools/release-checks/checks.test.mjs :: The reference verdict controls agreement between the program and the page. S10 and S12 also bind the selected package and submitted artwork. The reader path gate executes the README, recipes, CLI and MCP."
+    },
+    {
+      "round": 290,
+      "math": "tools/release-checks/MODEL.md :: M13. Evidence behind a verdict",
+      "spec": "tools/release-checks/SPEC.md :: S13. Evidence behind a verdict",
+      "code": "tools/release-checks/policy.mjs :: verdictCoverage",
+      "vector": "tools/release-checks/vectors.json :: swapped-verdicts",
+      "test": "tools/release-checks/checks.test.mjs :: Exchange verdicts across every submitted view. S14 checks both entry points in each README. S15 distinguishes the facts shared by a tier from a single observation. The reader path gate compares each view and the live projection to six fixed cases."
     }
   ],
   "first_accounted_round": 76,
