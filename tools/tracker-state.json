@@ -17,10 +17,31 @@
   "158": {
    "state": "OPEN",
    "closed_at": null
-  },
-  "189": {
-   "state": "OPEN",
-   "closed_at": null
   }
+ },
+ "delivery": {
+  "issue": "189",
+  "comment": "8229262075",
+  "provenance": [
+   "@ust-protocol/cli@1.0.0-rc.108",
+   "@ust-protocol/mcp@1.0.0-rc.63",
+   "@ust-protocol/operator@0.10.10",
+   "@ust-protocol/web-signer@1.0.0-rc.27",
+   "diarium@0.3.0",
+   "ust-light@1.0.0-rc.58",
+   "ust-protocol@1.0.0-rc.73"
+  ],
+  "install": [
+   "@ust-protocol/cli@1.0.0-rc.108",
+   "@ust-protocol/mcp@1.0.0-rc.63",
+   "@ust-protocol/operator@0.10.10",
+   "@ust-protocol/ots-verify@1.0.0-rc.35",
+   "@ust-protocol/rekor-verify@1.0.0-rc.30",
+   "@ust-protocol/rfc6962-verify@1.0.0-rc.1",
+   "@ust-protocol/web-signer@1.0.0-rc.27",
+   "diarium@0.3.0",
+   "ust-light@1.0.0-rc.58",
+   "ust-protocol@1.0.0-rc.73"
+  ]
  }
 }

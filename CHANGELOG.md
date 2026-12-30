@@ -25,13 +25,10 @@ diverse-model adversarial audit → math-first remediation — the **milestones*
 outsider can hold us to. The normative source is the git history plus the conformance vectors; this file is the
 readable map.
 
-## rc.73 line — unpublished
+## rc.73 line
 
-**Delivery** pending · [#189](https://github.com/thelabmd/UST-Protocol/issues/189#issuecomment-8193950259)
+**Delivery** verified · [#189](https://github.com/thelabmd/UST-Protocol/issues/189#issuecomment-8229262075)
 - **Targets** `ust-protocol@1.0.0-rc.73` · `@ust-protocol/mcp@1.0.0-rc.63` · `@ust-protocol/web-signer@1.0.0-rc.27` · `ust-light@1.0.0-rc.58` · `diarium@0.3.0` · `@ust-protocol/operator@0.10.10` · `@ust-protocol/cli@1.0.0-rc.108`
-- **Impact** npm consumers still lack the fixes for [#177](https://github.com/thelabmd/UST-Protocol/issues/177) and portable Diarium entries from [#187](https://github.com/thelabmd/UST-Protocol/issues/187).
-- **Reason** The seven versions are awaiting a release decision together.
-- **Review** after the full local CI run for round 285 passes
 
 rc.72 reached npm, and round 239 changed `index.mjs` — the signature faculty is no longer bound to one caller. A
 published artifact is immutable, so the tree moves to rc.73 rather than re-cutting what consumers already hold.
