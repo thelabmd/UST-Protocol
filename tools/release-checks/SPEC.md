@@ -9,6 +9,7 @@ The release decision stays with the owner. The tests use fixed observations and 
 Read the exact version and the package catalogue as structured npm responses. Accept absence only on
 a structured registry `E404` consistent with the catalogue. A timeout, malformed response or disagreement
 fails closed. Require a live `latest` on an existing package and check deprecation even during a hold.
+Two consistent `E404` responses give the observation `first`. Apply S16 to that observation too.
 For a published workspace version, compare every file in its published archive with the checkout.
 
 ## S2. Release differences
@@ -82,9 +83,12 @@ and orphan checks independent. This check never rewrites the lock or selects thi
 
 ## S8. Publication and retries
 
-Accept exactly the ordinary invocation (no arguments) or one `--dry-run` flag. Reject obsolete,
-unknown, repeated and conflicting arguments before starting any command. A dry run packs and
-checks the workspaces locally with npm lifecycle scripts disabled.
+The release job supplies `--job`, its temporary directory and the run identity (ID, number,
+attempt, revision). With that prefix, `--history` collects previous attempts. Omit further arguments to prepare
+the ordered plan. `--submit <directory>` handles one workspace and
+`--verify` checks the complete result. Without that prefix the only permitted operation is
+`--dry-run`. It packs and checks all workspaces locally with npm lifecycle scripts disabled.
+Reject obsolete, unknown, repeated and conflicting arguments before starting any command.
 
 Before writing, observe the full line using S1. Skip only an exact version already at `latest`.
 Refuse to move a newer tag backwards. An existing version whose tag lags blocks further writes
@@ -92,8 +96,8 @@ with status 75. Report incomplete or inconsistent observations as errors. Never 
 
 Publish missing versions in dependency order with an explicit `--tag latest`. Read each new
 version and its maintained tag back before proceeding. Allow bounded propagation time, without
-repeating a write. Recheck the entire line at the end, including skipped packages. A rerun
-applies the same rules. The delivery report still requires S6.
+repeating a write. Recheck the entire line at the end, including skipped packages. S16 and S17
+govern a restart. The delivery report still requires S6.
 
 ## S9. Review instructions and measurements
 
@@ -181,6 +185,52 @@ uses the publisher's own witness. When the time proof verifies, the pair is
 require `authoritative` and `anchored`. Check the example and the condition against
 the corresponding S13 cases. Do not treat either statement as a live observation.
 
+## S16. Absence after an attempt
+
+Apply S8 to the full line before any write. For each coordinate, apply the M16 table to the
+registry decision and the submission history. Record whether each target still needs a write.
+A new observation may remove a planned write, never add one. Recheck the target immediately
+before its step. Reject missing, repeated and out-of-order steps before publication.
+
+A successful `npm publish` acknowledges submission. Read immediately, then wait at most
+2, 4, 8, 16, 30, 30, 30, 30 and 30 seconds between observations while a version is still
+absent or its tag lags. This budgets 180 seconds of scheduled waiting in addition to the time
+spent reading. Each registry command has its own timeout. Stop early on confirmation or error.
+A nonzero or interrupted write has an uncertain outcome. Stop without advancing.
+
+On restart, inspect the entire line first. A protected but absent version allows only bounded
+reads. No subsequent package may be submitted until it is visible on `latest`. If absence
+persists, exit 1 and retain the evidence. A visible package with a lagging tag still exits 75
+after any applicable wait. Invalid observations always exit 1. S4 remains restricted to its
+two checks. No reason for resuming overrides these rules.
+
+Before any submission step, run the S8 local archive check for **all** pending targets and
+compare every visible target with the checkout. A failure here leaves all submission steps
+unstarted. When a pending target becomes visible, perform S1 on that archive before confirming
+its step. The earlier CI check may have seen only an absence. An unreadable or different file
+blocks the next package.
+
+## S17. Evidence on a new runner
+
+Use the [release workflow](../../.github/workflows/release.yml) and [GitHub's list of jobs
+for a workflow run](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run)
+with `filter=all`. Only a new manual dispatch may start a live run. Keep the release concurrency
+group. Read the history before the first possible write, using public metadata without new workflow permissions.
+Discard the runner's temporary files between jobs. No outcome is inferred from log messages.
+
+The reviewed boundary is [run 21](https://github.com/thelabmd/UST-Protocol/actions/runs/52802137765)
+of workflow 328395778. The [delivery evidence](https://github.com/thelabmd/UST-Protocol/issues/189#issuecomment-8229262075)
+covers every target through that run, including its failed read-back. Moving the boundary requires
+another reviewed reconciliation. Check the current run identity, consecutive runs after the
+boundary and every prior attempt. A missing run, job, step or manifest, unknown conclusion or
+incomplete response stops admission. A new run cannot bypass an unreadable history.
+
+Use a separate `Submit packages/…` step for every directory in the publisher's order. Treat
+`success`, `failure`, `cancelled` and `timed_out` as possible attempts. Ignore only an explicitly
+skipped step. Resolve name and version from the prior Git revision. A different version of the
+same package is a different coordinate. Bind the local plan to one run and revision and consume
+each step at most once. A dry run neither reads this history nor creates a submission plan.
+
 ## Evidence
 
 | Model | Rule | Implementation in [policy.mjs](policy.mjs) | Fixed examples in [vectors.json](vectors.json) |
@@ -192,7 +242,7 @@ the corresponding S13 cases. Do not treat either statement as a live observation
 | [M5](MODEL.md#m5-one-decision-per-line) | S5 | `deliveryRecord` | `lockfile-only`, `deferred-date`, `missing-review`, `wrong-issue` |
 | [M6](MODEL.md#m6-delivery-evidence) | S6 | `deliveryState` | `dry-run`, `deferred-event`, `partial-release`, `stale-latest`, `unread-tracker`, `awaiting-evidence`, `missing-install`, `verified-delivery` |
 | [M7](MODEL.md#m7-workspace-dependency-records) | S7 | `siblingRangeDrift` | `matching-ranges`, `stale-range`, `missing-range`, `extra-range`, `moved-range` |
-| [M8](MODEL.md#m8-publication-and-retries) | S8 | `publishAction` | `ordinary-run`, `pack-only`, `obsolete-promotion`, `conflicting-flags`, `first-publish`, `pending-publish`, `already-current`, `retry-lag`, `newer-tag`, `unknown-publish` |
+| [M8](MODEL.md#m8-publication-and-retries) | S8 | `publishAction` | `read-history`, `submit-one`, `wrong-workspace`, `final-observation`, `ordinary-run`, `pack-only`, `obsolete-promotion`, `conflicting-flags`, `first-publish`, `pending-publish`, `already-current`, `retry-lag`, `newer-tag`, `unknown-publish` |
 | [M9](MODEL.md#m9-review-instructions-and-measurements) | S9 | `reviewCommand` | `review-checkout`, `review-tests`, `review-archives`, `retired-channel`, `local-server`, `different-artifact`, `unknown-source` |
 | [M10](MODEL.md#m10-reader-package-selection) | S10 | `readerSelector` | `bare-package`, `scoped-latest`, `legacy-selector`, `other-package` |
 | [M11](MODEL.md#m11-reproducing-a-printed-result) | S11 | `exampleResult` | `matching-verdict`, `wrong-promise`, `wrong-output`, `shared-mistake`, `failed-process`, `missing-result` |
@@ -200,6 +250,8 @@ the corresponding S13 cases. Do not treat either statement as a live observation
 | [M13](MODEL.md#m13-evidence-behind-a-verdict) | S13 | `verdictCoverage` | `reordered-pairs`, `swapped-verdicts`, `missing-pair`, `duplicate-pair`, `unknown-pair`, `duplicate-answer`, `empty-table` |
 | [M14](MODEL.md#m14-first-use) | S14 | `guideAtEntry` | `both-entries`, `separate-links`, `late-link`, `outline-miss`, `earlier-use`, `broken-target`, `ambiguous-target`, `missing-use` |
 | [M15](MODEL.md#m15-a-guarantee-and-an-example) | S15 | `commonEvidence` | `signature-only`, `name-guarantee`, `top-guarantees`, `one-observation`, `authority-without-time`, `no-guarantee` |
+| [M16](MODEL.md#m16-absence-after-an-attempt) | S16 | `submissionAction` | `fresh-absence`, `lost-reply`, `accepted-invisible`, `visibility-regression`, `visible-on-restart`, `tag-behind`, `unreadable-after-write`, `missing-history` |
+| [M17](MODEL.md#m17-evidence-on-a-new-runner) | S17 | `submissionSteps` | `only-first-ran`, `stopped-step`, `missing-step`, `wrong-step-order`, `unknown-conclusion` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

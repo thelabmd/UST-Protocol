@@ -28,7 +28,7 @@ export function observe({ name, version }) {
   const exact = view(name + '@' + version, 'version');
   const catalog = view(name, 'versions', 'dist-tags');
   // Reserve null for a confirmed package E404. A successful response with a
-  // missing or null versions field supplies no evidence of a first release.
+  // missing or null versions field does not establish catalogue absence.
   if (catalog !== null && !Array.isArray(catalog?.versions)) throw new Error('Missing version list');
   const versions = catalog === null ? null : catalog.versions;
   const state = publication({ version, exact, versions });
@@ -73,6 +73,24 @@ function entry(dir, path) {
   const rel = relative(dir, file);
   if (isAbsolute(rel) || rel.startsWith('..') || !lstatSync(file).isFile()) throw new Error('Invalid entry file');
   return readFileSync(file);
+}
+
+function walk(dir, base = '') {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((f) => {
+    const rel = join(base, f.name);
+    if (f.isDirectory()) return walk(join(dir, f.name), rel);
+    if (!f.isFile()) throw new Error('Unsupported archive entry');
+    return [rel];
+  });
+}
+
+// S1 applies both to versions present at preflight and to those that arrive
+// between the first observation and the next submission.
+export function publishedDifferences(pkg, cwd) {
+  return inspectArchive(pkg.name, pkg.version, (dir) => walk(dir).filter((file) => {
+    try { return !entry(dir, file).equals(entry(cwd, file)); }
+    catch { return true; }
+  }));
 }
 
 // Read each side's own manifest. A command can move between paths without changing its name.

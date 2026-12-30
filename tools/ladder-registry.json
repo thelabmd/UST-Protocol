@@ -2668,6 +2668,14 @@
       "code": "tools/release-checks/policy.mjs :: verdictCoverage",
       "vector": "tools/release-checks/vectors.json :: swapped-verdicts",
       "test": "tools/release-checks/checks.test.mjs :: Exchange verdicts across every submitted view. S14 checks both entry points in each README. S15 distinguishes the facts shared by a tier from a single observation. The reader path gate compares each view and the live projection to six fixed cases."
+    },
+    {
+      "round": 291,
+      "math": "tools/release-checks/MODEL.md :: M16. Absence after an attempt",
+      "spec": "tools/release-checks/SPEC.md :: S16. Absence after an attempt",
+      "code": "tools/release-checks/policy.mjs :: submissionAction",
+      "vector": "tools/release-checks/vectors.json :: accepted-invisible",
+      "test": "tools/release-checks/checks.test.mjs :: Apply the same absence before and after submission. M17 and S17 check what a new runner can infer. The imported attempts.test.mjs replays the seven delays and a lost response, rejects missing history and stops when a late archive differs."
     }
   ],
   "first_accounted_round": 76,

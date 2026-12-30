@@ -64,6 +64,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      UST_RELEASE_RUN: ${{ github.run_id }}/${{ github.run_number }}/${{ github.run_attempt }}/${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,11 +89,55 @@ jobs:
       # A resume states its reason in the dispatch, so the door is visible in the run itself and not only here.
       - name: why this run resumes a half-published line
         if: inputs.resume-reason != ''
-        run: echo "RESUME — ${{ inputs.resume-reason }}"
+        env:
+          RESUME_REASON: ${{ inputs.resume-reason }}
+        run: printf 'RESUME — %s\n' "$RESUME_REASON"
       - name: the full local mirror of CI, before anything leaves
         run: node tools/run-ci-locally.mjs ${{ inputs.resume-reason != '' && '--resume' || '' }}
 
-      - name: publish the line on `latest`
-        if: inputs.mode == 'publish'
-        run: node tools/publish-line.mjs ${{ inputs.dry-run && '--dry-run' || '' }}
 
+      - name: Check local archives
+        if: inputs.mode == 'publish' && inputs.dry-run
+        run: node tools/publish-line.mjs --dry-run
+
+      # The names below are the record a fresh runner reads. The test
+      # compares each name and command with ORDER, including skipped steps.
+      - name: Check earlier submission steps
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --history
+      - name: Inspect the release line
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN"
+      - name: Submit packages/ust-protocol
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-protocol
+      - name: Submit packages/ust-mcp
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-mcp
+      - name: Submit packages/ust-web-signer
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-web-signer
+      - name: Submit packages/ust-light
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-light
+      - name: Submit packages/ust-rfc6962-verify
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-rfc6962-verify
+      - name: Submit packages/ust-ots-verify
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-ots-verify
+      - name: Submit packages/ust-rekor-verify
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-rekor-verify
+      - name: Submit packages/diarium
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/diarium
+      - name: Submit packages/ust-operator
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-operator
+      - name: Submit packages/ust-cli
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-cli
+      - name: Confirm every target on latest
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --verify

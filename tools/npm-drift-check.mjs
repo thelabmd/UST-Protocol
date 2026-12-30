@@ -8,10 +8,10 @@
 // bump the version IN THE SAME COMMIT as the code change. An unpublished version is fine — that is the honest
 // "repo is ahead, publish pending" state, visible as repo-version > npm-latest instead of invisible drift.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { observe, inspectArchive } from './release-checks/registry.mjs';
+import { observe, publishedDifferences } from './release-checks/registry.mjs';
 import { PARTIAL_RELEASE, versionOrder, deliveryRecord, deliveryState } from './release-checks/policy.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -22,15 +22,6 @@ function fail(message, recoverable = false) {
   if (recoverable) partial++;
   else blockers++;
   console.error('  ✗ ' + message);
-}
-
-function walk(dir, base = '') {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((f) => {
-    const rel = join(base, f.name);
-    if (f.isDirectory()) return walk(join(dir, f.name), rel);
-    if (!f.isFile()) throw new Error('Unsupported archive entry');
-    return [rel];
-  });
 }
 
 for (const ws of workspaces) {
@@ -51,10 +42,7 @@ for (const ws of workspaces) {
     continue;
   }
   try {
-    const bad = await inspectArchive(pkg.name, pkg.version, (dir) => walk(dir).filter((file) => {
-      try { return !readFileSync(join(dir, file)).equals(readFileSync(join(root, ws, file))); }
-      catch { return true; }
-    }));
+    const bad = await publishedDifferences(pkg, join(root, ws));
     checked++;
     if (bad.length) fail(spec + ': repo differs from the PUBLISHED artifact of the same version — ' +
       bad.join(', ') + '\n    Bump the version in the same commit as the code change.');

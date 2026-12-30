@@ -259,6 +259,26 @@
       ]
     },
     {
+      "id": "read-history", "rule": "S8",
+      "input": {"args": ["--history"]},
+      "expected": "history"
+    },
+    {
+      "id": "submit-one", "rule": "S8",
+      "input": {"args": ["--submit", "packages/one"], "order": ["packages/one"]},
+      "expected": "submit"
+    },
+    {
+      "id": "wrong-workspace", "rule": "S8",
+      "input": {"args": ["--submit", "packages/other"], "order": ["packages/one"]},
+      "expected": "reject"
+    },
+    {
+      "id": "final-observation", "rule": "S8",
+      "input": {"args": ["--verify"]},
+      "expected": "verify"
+    },
+    {
       "id": "ordinary-run", "rule": "S8",
       "input": { "args": [] },
       "expected": "observe"
@@ -624,6 +644,71 @@
     {
       "id": "no-guarantee", "rule": "S15",
       "input": {"pairs": []},
+      "expected": null
+    },
+    {
+      "id": "fresh-absence", "rule": "S16",
+      "input": {"action": "publish", "evidence": "fresh"},
+      "expected": "publish"
+    },
+    {
+      "id": "lost-reply", "rule": "S16",
+      "input": {"action": "publish", "evidence": "attempted"},
+      "expected": "wait"
+    },
+    {
+      "id": "accepted-invisible", "rule": "S16",
+      "input": {"action": "publish", "evidence": "acknowledged"},
+      "expected": "wait"
+    },
+    {
+      "id": "visibility-regression", "rule": "S16",
+      "input": {"action": "publish", "evidence": "seen"},
+      "expected": "wait"
+    },
+    {
+      "id": "visible-on-restart", "rule": "S16",
+      "input": {"action": "skip", "evidence": "attempted"},
+      "expected": "skip"
+    },
+    {
+      "id": "tag-behind", "rule": "S16",
+      "input": {"action": "lagging", "evidence": "acknowledged"},
+      "expected": "lagging"
+    },
+    {
+      "id": "unreadable-after-write", "rule": "S16",
+      "input": {"action": "reject", "evidence": "acknowledged"},
+      "expected": "reject"
+    },
+    {
+      "id": "missing-history", "rule": "S16",
+      "input": {"action": "publish"},
+      "expected": "reject"
+    },
+    {
+      "id": "only-first-ran", "rule": "S17",
+      "input": {"order": ["packages/a", "packages/b"], "steps": [{"name": "Submit packages/a", "status": "completed", "conclusion": "success"}, {"name": "Submit packages/b", "status": "completed", "conclusion": "skipped", "started_at": "2026-12-30T00:00:00Z"}]},
+      "expected": ["packages/a"]
+    },
+    {
+      "id": "stopped-step", "rule": "S17",
+      "input": {"order": ["packages/a", "packages/b"], "steps": [{"name": "Submit packages/a", "status": "completed", "conclusion": "failure"}, {"name": "Submit packages/b", "status": "completed", "conclusion": "cancelled", "started_at": "2026-12-30T00:00:00Z"}]},
+      "expected": ["packages/a", "packages/b"]
+    },
+    {
+      "id": "missing-step", "rule": "S17",
+      "input": {"order": ["packages/a", "packages/b"], "steps": [{"name": "Submit packages/a", "status": "completed", "conclusion": "success"}]},
+      "expected": null
+    },
+    {
+      "id": "wrong-step-order", "rule": "S17",
+      "input": {"order": ["packages/a", "packages/b"], "steps": [{"name": "Submit packages/b", "status": "completed", "conclusion": "skipped", "started_at": "2026-12-30T00:00:00Z"}, {"name": "Submit packages/a", "status": "completed", "conclusion": "success"}]},
+      "expected": null
+    },
+    {
+      "id": "unknown-conclusion", "rule": "S17",
+      "input": {"order": ["packages/a", "packages/b"], "steps": [{"name": "Submit packages/a", "status": "completed", "conclusion": "success"}, {"name": "Submit packages/b", "status": "completed", "conclusion": null, "started_at": "2026-12-30T00:00:00Z"}]},
       "expected": null
     }
   ],

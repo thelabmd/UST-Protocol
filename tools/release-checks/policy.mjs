@@ -165,9 +165,13 @@ export function siblingRangeDrift({ names, manifest, entry }) {
 
 // S8. Parse the complete argument list before consulting the registry. A write
 // requires an observation from S1, including on a retry of the same line.
-export function publishAction({ args, version, observation }) {
+export function publishAction({ args, order: directories, version, observation }) {
   if (!Array.isArray(args)) return 'reject';
-  if (args.length) return args.length === 1 && args[0] === '--dry-run' ? 'pack' : 'reject';
+  if (args.length === 1 && args[0] === '--dry-run') return 'pack';
+  if (args.length === 1 && args[0] === '--history') return 'history';
+  if (args.length === 1 && args[0] === '--verify') return 'verify';
+  if (args.length === 2 && args[0] === '--submit' && Array.isArray(directories) && directories.includes(args[1])) return 'submit';
+  if (args.length) return 'reject';
   if (observation === undefined) return 'observe';
   if (observation?.state === 'first') return 'publish';
   const latest = observation?.tags?.latest;
@@ -251,4 +255,27 @@ export function commonEvidence({ pairs }) {
   if (pairs.every(([i]) => i === 'authoritative')) facts.push('authority');
   if (pairs.every(([, t]) => t === 'anchored')) facts.push('time anchor');
   return facts;
+}
+
+// S16. "publish" from S8 means the registry did not see the coordinate.
+// A write also requires a history in which this version has never been tried.
+export function submissionAction({ action, evidence }) {
+  if (!['fresh', 'attempted', 'acknowledged', 'seen'].includes(evidence)) return 'reject';
+  if (action === 'publish') return evidence === 'fresh' ? 'publish' : 'wait';
+  return action === 'skip' || action === 'lagging' ? action : 'reject';
+}
+
+// S17. A skipped step can have both timestamps. Only its conclusion rules out
+// an attempt. A failed step can have reached npm before its runner stopped.
+export function submissionSteps({ order, steps }) {
+  if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length ||
+      !Array.isArray(steps) || steps.length !== order.length) return null;
+  const attempted = [];
+  for (const [i, step] of steps.entries()) {
+    if (!step || step.name !== 'Submit ' + order[i] || step.status !== 'completed') return null;
+    if (step.conclusion === 'skipped') continue;
+    if (!['success', 'failure', 'cancelled', 'timed_out'].includes(step.conclusion)) return null;
+    attempted.push(order[i]);
+  }
+  return attempted;
 }

@@ -8,7 +8,8 @@ about a package at the time of a check. They make no change to the UST wire form
 
 For each workspace package let `v` be its version and `V` the set of published versions. An exact lookup
 and the version list must agree. Membership gives **published**, confirmed absence gives **pending**.
-If both the package and the version return a confirmed absence, this is a first publication.
+If neither the package nor its version is visible, label that observation `first`. Neither this
+label nor **pending** establishes that a submission has never been attempted (M16).
 An unsuccessful observation or contradictory answers give **unknown**. These outcomes are disjoint.
 For a complete check, the number of published plus pending versions equals the number of workspaces.
 An unknown result must remain visible and blocks the check.
@@ -78,7 +79,7 @@ therefore cannot establish this equality. Third-party resolution is a separate o
 ## M8. Publication and retries
 
 For each coordinate in the ordered release line, S1 classifies the exact version and the
-catalogue. Only a confirmed absence can authorize a new publication. An existing version can
+catalogue. A confirmed absence is necessary for publication. M16 adds the history check. An existing version can
 be skipped only if the maintained tag selects it. A known older tag is a partial release, even
 when every version exists. An unknown observation or a newer tag blocks the operation.
 
@@ -166,3 +167,47 @@ A card summarizes **all** pairs for its tier. A particular observation can estab
 more. For example, an anchored observation with corroborated identity has a time
 anchor, but the HIGH card cannot promise one. A correct list of pairs can still
 mislead if its caption promises a stronger fact or the legend reverses the axes.
+
+## M16. Absence after an attempt
+
+The same observation in M1 can follow two histories. No write was attempted, or a write reached
+npm and is still invisible. A process using only that observation must make the same decision in
+both histories. If it can start a release, it can also submit a duplicate. More time between reads
+cannot resolve a lost response.
+
+Let `H` contain the exact (package, version) pairs whose submission steps may have run since the
+last reconciled release. Let `C` contain pairs observed on `latest` when preparing the plan.
+A submission requires M8's affirmative decision **and** absence from `H ∪ C`. Before issuing it, add
+the pair to `H`. Acknowledgement changes the reason for waiting but grants no further write.
+Before the first write, every planned submission must pass the local archive check and every
+visible target must pass the S1 file comparison. One failed check rules out all writes in this run.
+Advancing to the next package requires visibility on `latest` and the S1 file comparison.
+
+| M8 observation | Fresh | Attempt uncertain | Acknowledged | Already seen |
+|---|---|---|---|---|
+| Consistent absence eligible for publication | submit | wait | wait | wait |
+| Exact version on `latest` | skip | skip | skip | skip |
+| Exact version with older tag | lagging | lagging | lagging | lagging |
+| Unknown, inconsistent or newer tag | reject | reject | reject | reject |
+
+Waiting repeats reads within a bound. Exhaustion leaves an unconfirmed attempt, never a new
+permission. A known lagging tag retains M4's separate meaning. A contradictory read stops the
+process even when another package is waiting.
+
+## M17. Evidence on a new runner
+
+Count attempts, including those for which the caller never received an answer. One named step
+per package puts the possible write inside a boundary visible outside the runner. A completed
+step marked `skipped` cannot have issued a write. Any step that may have started protects its
+coordinate, even if it failed before reaching npm. A timestamp alone cannot make that distinction.
+
+For each prior execution, require the complete ordered set of submission steps. Map each
+protected step to the package manifest at **that execution's revision**, then take the union
+over the executions. A later skipped step cannot erase an earlier attempt. Another commit with
+the same package version cannot erase it either. An incomplete history cannot prove that the
+set is empty.
+
+This argument covers the serialized release workflow, its retained records and the reviewed
+boundary after a completed delivery. It cannot detect a write made independently of that
+workflow. A false positive can stop a release and requires investigation. It cannot authorize
+a second write.

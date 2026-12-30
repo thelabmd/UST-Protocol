@@ -932,6 +932,10 @@
     {
       "round": 290,
       "no_recap": "Round 290 continues #191 with the evidence tables and first-use checks. The issue stays open for the measured report and its separate diary decision at closure."
+    },
+    {
+      "round": 291,
+      "no_recap": "Round 291 continues #189 after the verified delivery of rc.73. The issue stays open for review of restart behavior and its own closing report and diary decision."
     }
   ]
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // @assurance 3 canfail:yes — fixed observations and negative controls, independent of the live registry
 import { test } from 'node:test';
+import { publisherFixture } from './attempts.test.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ import { readerIntroduction, observationCases, tableCases, descriptionCases, car
 import { listTools } from '../../packages/ust-mcp/index.mjs';
 import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
   siblingRangeDrift, publishAction, reviewCommand, readerSelector, exampleResult, submittedArtwork,
-  verdictCoverage, guideAtEntry, commonEvidence } from './policy.mjs';
+  verdictCoverage, guideAtEntry, commonEvidence, submissionAction, submissionSteps } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const { vectors, verdictCases } = JSON.parse(read('vectors.json'));
@@ -20,6 +21,7 @@ const rules = {
   S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift, S8: publishAction, S9: reviewCommand,
   S10: readerSelector, S11: exampleResult, S12: submittedArtwork,
   S13: verdictCoverage, S14: guideAtEntry, S15: commonEvidence,
+  S16: submissionAction, S17: submissionSteps,
 };
 
 for (const { id, rule, input, expected } of vectors) {
@@ -210,52 +212,6 @@ function fixture(t) {
 }
 
 const drift = 'npm-drift-check', truth = 'version-truth-gate';
-
-// Use the real order and CLI with synthetic archives. The subprocess PATH
-// contains only the fixture directory, so no test can reach the system npm.
-function publisherFixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'publish-check-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bin = join(root, 'bin');
-  mkdirSync(bin);
-  symlinkSync(process.execPath, join(bin, 'node'));
-  // GNU tar launches gzip as a separate program when extracting a .tgz.
-  for (const cmd of ['tar', 'gzip']) symlinkSync('/usr/bin/' + cmd, join(bin, cmd));
-  writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-  copyFileSync(new URL('npm-stub.cjs', import.meta.url), join(bin, 'npm'));
-  chmodSync(join(bin, 'npm'), 0o700);
-  mkdirSync(join(root, 'tools/release-checks'), { recursive: true });
-  for (const file of ['publish-line.mjs', 'release-checks/policy.mjs', 'release-checks/registry.mjs']) {
-    copyFileSync(new URL('../' + file, import.meta.url), join(root, 'tools', file));
-  }
-  const line = {};
-  for (const dir of JSON.parse(read('../../package.json')).workspaces) {
-    const { name, version } = JSON.parse(read('../../' + dir + '/package.json'));
-    line[name] = { version, exists: true, current: true };
-    const cwd = join(root, dir);
-    mkdirSync(join(cwd, 'package'), { recursive: true });
-    for (const path of [cwd, join(cwd, 'package')]) {
-      writeFileSync(join(path, 'package.json'), JSON.stringify({ name, version }));
-    }
-    writeFileSync(join(cwd, 'package/index.mjs'), 'export const ok = true;');
-    execFileSync('tar', ['-czf', 'fixture.tgz', 'package'], { cwd });
-  }
-  function run(...args) {
-    writeFileSync(join(bin, 'line.json'), JSON.stringify(line));
-    const log = join(bin, 'calls');
-    writeFileSync(log, '');
-    const r = spawnSync(process.execPath, ['tools/publish-line.mjs', ...args], {
-      cwd: root, encoding: 'utf8', timeout: 60_000,
-      env: { HOME: root, TMPDIR: root, PATH: bin },
-    });
-    assert.ifError(r.error);
-    Object.assign(line, JSON.parse(readFileSync(join(bin, 'line.json'), 'utf8')));
-    const calls = readFileSync(log, 'utf8').split('\n').filter(Boolean);
-    assert.ok(!calls.some((s) => s.startsWith('unexpected ')), calls.join('\n'));
-    return { status: r.status, out: r.stdout + r.stderr, calls, writes: calls.filter((s) => s.startsWith('publish-')) };
-  }
-  return { line, run };
-}
 
 test('publisher rejects obsolete and conflicting flags before npm and packs only on dry run', (t) => {
   const { run, line } = publisherFixture(t);

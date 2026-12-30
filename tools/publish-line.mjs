@@ -8,15 +8,13 @@ import { readFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { observe } from './release-checks/registry.mjs';
-import { PARTIAL_RELEASE, publishAction } from './release-checks/policy.mjs';
+import { observe, publishedDifferences } from './release-checks/registry.mjs';
+import { PARTIAL_RELEASE, publishAction, submissionAction } from './release-checks/policy.mjs';
+import { releaseJob } from './release-checks/attempts.mjs';
 
-const args = process.argv.slice(2);
-const mode = publishAction({ args });
-if (mode === 'reject') {
-  console.error('Usage: node tools/publish-line.mjs [--dry-run]. No commands ran.');
-  process.exit(1);
-}
+const argv = process.argv.slice(2);
+const hosted = argv[0] === '--job';
+const args = hosted ? argv.slice(3) : argv;
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 // Topological: a dependent is never published before the sibling version it declares, or `npm i` resolves a
@@ -67,69 +65,119 @@ function checkPackage({ cwd, name, version }) {
   }
 }
 
-function inspect(pkg) {
+function inspect(pkg, evidence) {
   try {
     const observation = observe(pkg);
-    const action = publishAction({ args, version: pkg.version, observation });
-    return { pkg, action, latest: observation.tags.latest };
+    const action = publishAction({ args: [], version: pkg.version, observation });
+    return { pkg, action: submissionAction({ action, evidence }) };
   } catch {
     return { pkg, action: 'reject' };
   }
 }
 
-// A stale tag is a measured partial release. Missing evidence and a rollback
-// attempt are hard failures, including when another package is merely lagging.
-function requireReady(observations, allowMissing = false) {
+function requireReady(observations, preparing = false) {
   let partial = false, blocked = false;
-  for (const { pkg, action, latest } of observations) {
-    if (action === 'skip' || (allowMissing && action === 'publish')) continue;
+  for (const { pkg, action } of observations) {
+    if (action === 'skip' || (preparing && action === 'publish')) continue;
     if (action === 'lagging') partial = true;
     else blocked = true;
-    console.error(`   ${pkg.name}@${pkg.version} not confirmed on latest (observed ${latest ?? 'unknown'}). Check the registry before retrying.`);
+    const reason = action === 'wait' ? 'unconfirmed attempt, no further writes' : action;
+    console.error(pkg.name + '@' + pkg.version + ' not confirmed on latest (' + reason + ')');
   }
   if (blocked || partial) process.exit(blocked ? 1 : PARTIAL_RELEASE);
 }
 
-const dry = mode === 'pack';
-if (!dry) requireReady(line.map(inspect), true);
-for (const pkg of line) {
-  const { cwd, name, version } = pkg;
-  console.log(`\n── ${name}@${version}`);
-  if (!dry) {
-    // Recheck each target in order. A previous attempt may have completed
-    // while the rest of the line was being observed.
-    const current = inspect(pkg);
-    requireReady([current], true);
-    if (current.action === 'skip') {
-      console.log('   Already available on latest, skipping');
-      continue;
-    }
-  }
-
-  try {
-    checkPackage(pkg);
-  } catch {
-    console.error(`   Cannot verify the packed contents of ${name}@${version}. Stopping before publication.`);
-    process.exit(1);
-  }
-  if (dry) continue;
-
-  execFileSync('npm', ['publish', '--tag', 'latest'], { cwd, stdio: 'inherit' });
-
-  // Give the registry time to serve the new version and tag. Only reads repeat.
-  let seen = inspect(pkg);
-  for (const seconds of [2, 4, 8, 15]) {
-    if (seen.action !== 'publish' && seen.action !== 'lagging') break;
+// Do not extend an ambiguous write into a second one. The total scheduled
+// delay is 180 s. An error stops immediately, regardless of the budget left.
+function waitForVisibility(first, evidence) {
+  let seen = first;
+  for (const seconds of [2, 4, 8, 16, 30, 30, 30, 30, 30]) {
+    if (seen.action !== 'wait' && seen.action !== 'lagging') break;
     execFileSync('sleep', [String(seconds)]);
-    seen = inspect(pkg);
+    seen = inspect(seen.pkg, evidence);
   }
-  requireReady([seen]);
-  console.log(`   Published and read back ${name}@${version} on latest`);
+  return seen;
 }
 
-if (dry) {
-  console.log('\nDry run complete. No versions were published.');
-} else {
-  requireReady(line.map(inspect));
-  console.log(`\n${line.length}/${line.length} target versions confirmed on latest. Verify archives, provenance and a clean install separately.`);
+async function checkPublished(pkg) {
+  if ((await publishedDifferences(pkg, pkg.cwd)).length) {
+    console.error(pkg.name + '@' + pkg.version + ' published archive differs from this checkout');
+    process.exit(1);
+  }
+}
+
+async function prepare(job) {
+  const prior = job.history();
+  const observations = line.map((pkg) =>
+    inspect(pkg, prior.has(pkg.name + '@' + pkg.version) ? 'attempted' : 'fresh'));
+  // An unrelated read error must still block a line with an invisible attempt.
+  if (observations.some((o) => o.action === 'reject')) requireReady(observations, true);
+  for (const [i, seen] of observations.entries()) {
+    if (seen.action !== 'wait') continue;
+    observations[i] = waitForVisibility(seen, 'attempted');
+    if (observations[i].action === 'reject') requireReady(observations, true);
+  }
+  requireReady(observations, true);
+  // An earlier CI check could have seen a 404 for a now-visible version.
+  // A local failure in a later package must leave every submission step unstarted.
+  for (const seen of observations) {
+    if (seen.action === 'skip') await checkPublished(seen.pkg);
+    else checkPackage(seen.pkg);
+  }
+  job.prepare(observations.map((o) => o.action));
+  console.log('Release plan checked. No packages published in preflight.');
+}
+
+async function submit(job, index) {
+  const pkg = line[index];
+  const planned = job.begin(index);
+  const seen = inspect(pkg, planned === 'publish' ? 'fresh' : 'seen');
+  requireReady([seen], true);
+  if (seen.action === 'publish') {
+    console.log('Submitting ' + pkg.name + '@' + pkg.version + ' on latest');
+    try {
+      execFileSync('npm', ['publish', '--tag', 'latest'], { cwd: pkg.cwd, stdio: 'pipe' });
+    } catch {
+      console.error('Submission outcome uncertain. Stop and verify before resuming.');
+      process.exit(1);
+    }
+    console.log('npm acknowledged ' + pkg.name + '@' + pkg.version + '. Checking visibility.');
+    requireReady([waitForVisibility(inspect(pkg, 'acknowledged'), 'acknowledged')]);
+  } else {
+    console.log(pkg.name + '@' + pkg.version + ' already available on latest, skipping');
+  }
+  if (planned === 'publish') await checkPublished(pkg);
+  job.confirm(index);
+}
+
+function main() {
+  const mode = publishAction({ args, order: ORDER });
+  if (mode === 'reject' || (hosted ? mode === 'pack' : mode !== 'pack')) {
+    console.error('Unknown release command. Use --dry-run to check packages locally.');
+    process.exit(1);
+  }
+  if (mode === 'pack') {
+    for (const pkg of line) checkPackage(pkg);
+    console.log('Dry run complete. No versions were published.');
+    return;
+  }
+  const identity = /^(\d+)\/(\d+)\/(\d+)\/([0-9a-f]{40})$/.exec(argv[2]);
+  if (!identity) throw new Error('Invalid run identity');
+  const [, id, number, attempt, sha] = identity;
+  const job = releaseJob(ORDER, line, argv[1], { id: Number(id), number: Number(number), attempt: Number(attempt), sha });
+  if (mode === 'history') return job.collect();
+  if (mode === 'observe') return prepare(job);
+  if (mode === 'submit') return submit(job, ORDER.indexOf(args[1]));
+  if (mode !== 'verify') throw new Error('Invalid release operation');
+  job.finish();
+  requireReady(line.map((pkg) => inspect(pkg, 'seen')));
+  console.log(line.length + '/' + line.length + ' target versions confirmed on latest. Verify archives, provenance and a clean install separately.');
+}
+
+try {
+  await main();
+} catch {
+  // Subprocess diagnostics may contain local configuration.
+  console.error('Release stopped. Check the manual dispatch, attempt history, step order and package contents.');
+  process.exit(1);
 }
