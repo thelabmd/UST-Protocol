@@ -99,3 +99,31 @@ In particular, let T(C) be the set of names returned by the checkout's MCP regis
 cardinality belongs to C. A reviewer can independently capture the version and integrity
 of each A(p, t), including while a release is pending. No checkout count follows from
 that observation. A notice about a newer MCP release also belongs to this second path.
+
+## M10. Reader package selection
+
+For a workspace package p, let D(p) be the two spellings {p, p@latest} under the default npm
+configuration. An introductory install or client command selects the maintained distribution
+exactly when its package argument belongs to D(p). This is a rule about the selector.
+The version resolved at time t and the tools in that version are observations as in M9.
+
+## M11. Reproducing a printed result
+
+For a fixed input x and policy p, write V(x, p) for the expected sequence of output lines.
+Let D be the sequence promised by a page and E the sequence obtained by running its example.
+The claim holds exactly when the example finishes successfully and E = D = V(x, p).
+Agreement of E and D alone would let a changed program and a changed explanation confirm
+the same mistake. The program can successfully demonstrate an invalid document.
+
+Time and identity are distinct inputs. With valid integrity, the tier projection gives TOP
+exactly for authoritative identity and anchored time. Replacing authority with corroboration
+or removing the time proof leaves HIGH. A consumer assertion and its acceptance are also
+distinct inputs. Acceptance preserves the origin of the assertion.
+
+## M12. Submitted artwork
+
+Let G be the set of paths emitted by the generators, I the Git index and W the working tree.
+For each p in G the generator determines a nonempty byte string B(p). Require both I(p) and
+W(p) to be defined and equal to B(p) before writing any file. Checking only W after writing
+B loses the distinction between an omitted submission and a correct one. Enumerating only
+the submitted files loses the missing path itself.

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// @assurance 2 canfail:no — panels regenerated from the real CLI help and the svg sources
+// @assurance 2 canfail:cited:tools/light-variant-gate.mjs — real CLI help and panel definitions compared with the submitted files
 // README illustration panels — TUI-style (btop/lazygit) SVGs, the same visual language as .github/status.svg
-// (gen-status-svg.mjs). Five panels: anatomy (what a transcript IS), tiers (what each verdict adds), chain (layered
-// shards / graduated visibility), time (the shared ust:ID axis), map (the repository). Deterministic pure functions
-// (no dates, no randomness) gated by `git diff --exit-code` in test:spec-sync, exactly like the status panel — the
-// prose stays in the README; these panels replace only the ASCII diagrams that wrap and tear on mobile.
-import { readFileSync, writeFileSync } from 'node:fs';
-import { imageBlock, imageRe } from './lib/readme-image.mjs';   // ONE place knows how a README illustration is written
+// (gen-status-svg.mjs). Six panels cover anatomy, tiers, the chain, time, repository map and CLI.
+// Each definition supplies an expected filename even when the submitted file is absent.
+// --check compares both the artwork and the image descriptions without writing either.
+import { readFileSync } from 'node:fs';
+import { imageBlock, imageRe, emitArtwork } from './lib/readme-image.mjs';   // ONE place knows how a README illustration is written
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -50,7 +49,7 @@ ${parts.join('\n')}
 </g>
 </svg>
 `;
-  writeFileSync(new URL(`../.github/${name}.svg`, import.meta.url), svg);
+  emitArtwork(new URL(`../.github/${name}.svg`, import.meta.url), svg);
   PANELS.push({ name, alt });
   console.log(`  ✓ .github/${name}.svg`);
 }
@@ -103,12 +102,12 @@ panel('ust-anatomy', 'A TRANSCRIPT — SELF-CONTAINED, VERIFIES ANYWHERE',
 
 // ── 2. TIERS — the verdict ladder (each rung EARNED, the verdict carries its tier) ──
 panel('ust-tiers', 'TRUST IS GRADUATED, AND THE VERDICT CARRIES ITS TIER — A CONFORMING VERIFIER NEVER SAYS A BARE VALID:',
-  'The verdict ladder — trust is graduated and the verdict carries its tier; a conforming verifier never says a bare VALID. VALID:LIGHT is the floor: exact bytes, the signing key and the claimed time frame (a key, canonical form and a signature — no infrastructure, no fees). VALID:HIGH adds that the NAME is provably bound to the key (a genesis + key-log ceremony, rotation and revocation; strength corroborated or authoritative). VALID:TOP adds that the document existed BY a real point in time (an anchor inclusion proof — Bitcoin/OTS or Rekor, opt-in; stream completeness is a separate range verdict). INVALID is a definite failure (an E-* code); INDETERMINATE means cannot decide — never conflated with forged. A tier is EARNED per verification: there is no field a producer can set to claim it.',
+  'The verdict carries the earned tier. VALID:LIGHT checks signed data under the carried key of a key-form observation. A name claim needs evidence. VALID:HIGH binds the name to the key under the verifier’s policy. Check the identity strength and the basis for any override. VALID:TOP requires both authoritative identity and anchored time. The anchor proves the data existed by a point in time. Stream completeness is a separate range verdict. INVALID means a check failed. INDETERMINATE means a required claim remains unresolved.',
   (P) => {
   const cols = [
-    { x: 24, top: 150, chip: 'VALID:LIGHT', c: TEXT, name: 'the floor — a key, canonical form, a signature', rows: ['exact bytes · signing key', 'claimed time frame', 'no infra · no fees'] },
-    { x: 312, top: 110, chip: 'VALID:HIGH', c: VALUE, name: '+ the NAME is provably bound to the key', rows: ['genesis + key log ceremony', 'rotation / revocation', 'corroborated|authoritative'] },
-    { x: 600, top: 70, chip: 'VALID:TOP', c: OK, name: '+ existed BY a real point in time', rows: ['anchor inclusion proof', 'Bitcoin/OTS · Rekor opt-in', 'completeness: range verdict'] },
+    { x: 24, top: 150, chip: 'VALID:LIGHT', c: TEXT, name: 'signed data under the carried key', rows: ['key-form observation', 'claimed time frame', 'offline verification'] },
+    { x: 312, top: 110, chip: 'VALID:HIGH', c: VALUE, name: 'a name bound to the signing key', rows: ['genesis and key log', 'check the witness', 'check consumer policy'] },
+    { x: 600, top: 70, chip: 'VALID:TOP', c: OK, name: 'authoritative identity and anchored time', rows: ['check inclusion and anchor', 'data existed by this time', 'completeness is separate'] },
   ];
   const BOT = 320, CW = 256;
   for (const col of cols) {
@@ -201,7 +200,7 @@ panel('ust-map', 'REPOSITORY MAP',
     ['│   ├── ust-rfc6962-verify', 'opt-in anchor CONSTRUCTION — is this hash a member of that root?', GREEN],
     ['│   └── diarium', 'agent memory as a verifiable stream — a product on the protocol', TEXT],
     ['├── docs/', 'web verifier (GitHub Pages) · zero-dependency single-file verifiers', VALUE],
-    ['├── examples/ · extension/', 'sample docs (valid + tampered) · “Make it UST” Chrome demo', VALUE],
+    ['├── examples/ · extension/', 'offline LIGHT and name evidence · “Make it UST” Chrome demo', VALUE],
     ['└── tools/', 'drift gates: spec == code == vectors == README == these panels', VALUE],
   ];
   for (const [tree, desc, c, bold] of rows) {
@@ -244,7 +243,7 @@ panel('ust-map', 'REPOSITORY MAP',
   }
   if (rows.length < 8) throw new Error('parsed only ' + rows.length + ' CLI commands — help format changed, update the parser');
   // the alt is DERIVED from the same parsed rows the panel draws (so it stays in sync with the real binary) but reads as prose.
-  const cliAlt = 'The ust CLI — one entrypoint, the whole command surface (parsed from the real binary’s help). Install with npm i -g @ust-protocol/cli. The ' + rows.length + ' subcommands: ' + rows.map((r) => r.usage.split(' ').slice(1).join(' ') + ' (' + r.desc + ')').join('; ') + '. Exit 0 = VALID with the tier in the verdict, 1 = not; the ceremony self-verifies its outputs, fail-closed.';
+  const cliAlt = 'The ust CLI. Install with npm i -g @ust-protocol/cli. The ' + rows.length + ' subcommands in the current checkout are ' + rows.map((r) => r.usage.split(' ').slice(1).join(' ') + ' (' + r.desc + ')').join(', ') + '.';
   panel('ust-cli', 'THE ust CLI — ONE ENTRYPOINT, THE WHOLE SURFACE', cliAlt, (P) => {
     let y = P.row(28);
     P.t(36, y, '$', OK, 'font-weight="600"'); P.t(54, y, 'npm i -g @ust-protocol/cli', TEXT, 'font-weight="600"');
@@ -263,7 +262,7 @@ panel('ust-map', 'REPOSITORY MAP',
       P.t(76, y, r.desc, LABEL, 'font-size="12.5"');
     }
     P.row(12); P.line(16, P.y, W - 16, P.y); P.row(26);
-    P.t(36, P.y, 'exit 0 = VALID (tier in the verdict) · 1 = not · the ceremony self-verifies its outputs — fail-closed', TEXT, 'font-size="13"');
+    P.t(36, P.y, 'Read the tier in each valid verdict. Check identity and time separately.', TEXT, 'font-size="13"');
   });
 }
 // ── sync the README image ALT text to the generated panel content ──────────────────────────────────────────────────
@@ -277,5 +276,5 @@ for (const { name, alt } of PANELS) {
   if (!re.test(readme)) { console.error('  ✗ README has no image tag for .github/' + name + '.svg — add one or fix the panel name'); process.exit(1); }
   readme = readme.replace(re, imageBlock(name, alt));
 }
-writeFileSync(readmePath, readme);
-console.log('  (6 README panels regenerated + README alt text synced from panel content — deterministic; the CLI panel is parsed from the real `$ ust` help)');
+emitArtwork(readmePath, readme);
+console.log('  ✓ six README panels and their descriptions, including the actual CLI help');

@@ -58,7 +58,7 @@ jobs:
         run: npm run test:model-lockstep
       - name: model-domain totality (every model SECTION is bound by an executed check, a registry record, or an explicit closed-set reason)
         run: npm run test:model-domain
-      - name: readme block (ten copies of one normative paragraph, and nothing watched them)
+      - name: README examples, CLI exits, MCP inventory and shared package text
         run: npm run test:readme-block
       - name: one issue, one diary (a round closing two cards leaves the second unaccounted)
         run: npm run test:recap-per-issue
@@ -125,7 +125,7 @@ jobs:
       # the parity gate verifies against live probes, so the page cannot drift from what is checked.
       - name: SUPPORT.md is rendered from the verified declarations, never hand-kept (#177)
         run: npm run test:support-matrix
-      - name: light README panels are DERIVED from the dark originals, never hand-edited
+      - name: README artwork and descriptions match the submitted files in both themes
         run: npm run test:artwork
       - name: security regression (external-audit P0/P1 reproductions must stay closed — epic UST-1o6)
         run: npm run test:security

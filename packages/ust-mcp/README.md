@@ -39,28 +39,55 @@ of state is what it claims — who published it, when, unchanged — without tru
 ## Install
 
 ```bash
-npm i @ust-protocol/mcp
+npm i @ust-protocol/mcp@latest
 ```
 
 ## Run
 
 ```
-npx -y @ust-protocol/mcp@rc
+npx -y @ust-protocol/mcp@latest
 ```
 
 ## Add to Claude Code
 
 ```
-claude mcp add ust -- npx -y @ust-protocol/mcp@rc
+claude mcp add ust -- npx -y @ust-protocol/mcp@latest
 ```
 
 Or in any MCP client config:
 
 ```json
-{ "mcpServers": { "ust": { "command": "npx", "args": ["-y", "@ust-protocol/mcp@rc"] } } }
+{ "mcpServers": { "ust": { "command": "npx", "args": ["-y", "@ust-protocol/mcp@latest"] } } }
 ```
 
 ## Tools
+
+Ask your running server for `tools/list` before choosing a tool. The installation commands
+above follow the npm `latest` tag. The comparison below uses a fixed release so it remains
+readable when that tag moves.
+
+### Available in `1.0.0-rc.61` and this tree
+
+| Tool | Does |
+|------|------|
+| `ust_verify` | Verify a transcript. Use `json` for raw input. Discovery can establish `VALID:HIGH` with corroborated identity when the publisher's witness checks out. Use `offline: true` to disable discovery. An unresolved name can give `INDETERMINATE`. Check identity and time separately. |
+| `ust_build_observation` | Build (unsigned) an observation; returns `state` + `content_hash` + `signing_input` |
+| `ust_combine_derivation` | Build a derivation chained to other records by content-hash (auto seed) |
+| `ust_combine_attestation` | Build an attestation over N constituents (auto Merkle root) |
+| `ust_build_genesis` | CEREMONY (build, unsigned): the name-binding GENESIS — the self-signed root that weds a domain to a key. The MCP holds no key: it returns the unsigned state + `signing_input`, and the operator signs |
+| `ust_build_key_log` | CEREMONY (build, unsigned): a key-log entry that ADDs or REVOKEs a key. There is deliberately no `rotate` op — a self-authorized succession would let a compromised key name its own successor |
+| `ust_build_cadence` | CEREMONY (build, unsigned): declare the stream grid in seconds from `effective_from` onward, prev-chained from the genesis for the first entry |
+| `ust_resolve_cadence` | What grid does this publisher declare at a given moment? Resolves the cadence in force at `at` from the genesis plus the signed cadence log, verifying every entry |
+| `ust_fork_choice` | Fork-choice for ONE `ust_id` when you hold two or more documents claiming it with different content — a dual-writer race, or an adversary. The anchor decides, never the candidates |
+| `ust_resolve` | Check the publisher's chain and report identity strength and status, including any consumer override. |
+| `ust_anchor_verify` | Verify a time-anchor's Merkle inclusion proof |
+| `ust_verify_stream` | Verify a RANGE (e.g. ust(001)…ust(007) fetched from an archive) as one authority's complete, prev-chained stream → `proven`/`provisional` (retrieval is the product's job, not the protocol's) |
+| `ust_key_id` | Derive a `key_id` from a public key |
+| `ust_canon` | Canonicalize a value (the exact bytes UST hashes/signs) |
+
+### Additional tools in this tree
+
+These tools require a newer build than `1.0.0-rc.61`. Check the installed server before use.
 
 | Tool | Does |
 |------|------|
@@ -79,36 +106,20 @@ Or in any MCP client config:
 | `ust_sealing_request` | PREPARE an `encrypted` partition **without holding a key**: returns the commitment, the exact plaintext a key-holder must seal, and the IV that commitment implies. The nonce is generated here and returned — keep it, or the commitment can never be opened. The key-holder sees the plaintext by construction; choose the key-holder accordingly. |
 | `ust_attach_encryption` | ASSEMBLE the partition from the `{alg,key_id,ct}` a key-holder returned. No key here and none needed — and it CHECKS the seam: the ciphertext must carry the IV the commitment implies, so a sealer working from its own derivation is caught by a caller holding no key. |
 | `ust_seal` | ASSEMBLE a signed transcript from a signature you made yourself: pass the state, your base64url `pub` and the signature over `signing_input`. **The private key never travels** — this is the assembly half of `seal`, which needs no key. `key_id` is DERIVED from `pub`, so a caller cannot state one that disagrees, and the tool VERIFIES what it assembled, refusing to hand back a document a reader would reject. |
-| `ust_verify` | Verify a document — ONE call, resolution included: auto-fetches the publisher's discovery + witness surfaces, cross-checks witness anchors against their substrate (Rekor/Bitcoin), and reaches `VALID:HIGH` automatically when the no-fork evidence confirms (`resolution.noFork`: witness-confirmed / caller-asserted / unconfirmed). `offline:true` forbids the network (supply `genesis`+`keylog` yourself); `proof` adds anchored time |
-| `ust_build_observation` | Build (unsigned) an observation; returns `state` + `content_hash` + `signing_input` |
-| `ust_combine_derivation` | Build a derivation chained to other records by content-hash (auto seed) |
-| `ust_combine_attestation` | Build an attestation over N constituents (auto Merkle root) |
-| `ust_build_genesis` | CEREMONY (build, unsigned): the name-binding GENESIS — the self-signed root that weds a domain to a key. The MCP holds no key: it returns the unsigned state + `signing_input`, and the operator signs |
-| `ust_build_key_log` | CEREMONY (build, unsigned): a key-log entry that ADDs or REVOKEs a key. There is deliberately no `rotate` op — a self-authorized succession would let a compromised key name its own successor |
-| `ust_build_cadence` | CEREMONY (build, unsigned): declare the stream grid in seconds from `effective_from` onward, prev-chained from the genesis for the first entry |
-| `ust_resolve_cadence` | What grid does this publisher declare at a given moment? Resolves the cadence in force at `at` from the genesis plus the signed cadence log, verifying every entry |
-| `ust_fork_choice` | Fork-choice for ONE `ust_id` when you hold two or more documents claiming it with different content — a dual-writer race, or an adversary. The anchor decides, never the candidates |
-| `ust_resolve` | Resolve name authority → `authoritative` / `self-asserted` |
-| `ust_anchor_verify` | Verify a time-anchor's Merkle inclusion proof |
-| `ust_verify_stream` | Verify a RANGE (e.g. ust(001)…ust(007) fetched from an archive) as one authority's complete, prev-chained stream → `proven`/`provisional` (retrieval is the product's job, not the protocol's) |
-| `ust_key_id` | Derive a `key_id` from a public key |
-| `ust_canon` | Canonicalize a value (the exact bytes UST hashes/signs) |
 
 ## The agent flow — build → sign → verify, entirely through the MCP
 
 1. `ust_build_observation` → returns the unsigned `state` and the exact `signing_input` bytes.
 2. **You** sign `signing_input` with your own Ed25519 key.
-3. `ust_verify` → `VALID`.
+3. Pass the signed observation to `ust_verify`. Expect `VALID:LIGHT` for a valid key-form observation. A name claim also needs evidence.
 
 The server **never holds your key**. An agent needs only this MCP and its own key.
 
 ## What it proves — and what it doesn't
 
-UST proves **fixation, not truth**: *this publisher committed to this data, at this time, unchanged* — not that
-the data is *correct*. You learn **whom to hold accountable** and **that nothing was tampered**. The final Bitcoin
-time-anchor confirmation is a substrate step delegated to the operator (it needs Bitcoin access), so it is
-deliberately not a stateless protocol tool — `ust_anchor_verify` proves *inclusion*, you (or the operator) confirm
-the root on-chain.
+A valid signature binds the data to the key. A publisher can still sign an incorrect reading.
+`ust_anchor_verify` checks inclusion. To establish a time bound, also check the anchor against
+its substrate. `VALID:TOP` requires authoritative identity and anchored time.
 
 ## Two surfaces
 

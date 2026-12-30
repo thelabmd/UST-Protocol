@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-// @assurance 2 canfail:no — the status panel regenerated from VERSION.spec
+// @assurance 2 canfail:cited:tools/light-variant-gate.mjs — status bytes from VERSION.spec checked against both Git and disk
 // README status panel — a TUI-style (btop/lazygit) SVG generated from the CANONICAL `VERSION.spec`, the same one
-// version source the README alt-text and root package.json track (gen-readme-version.mjs). Deterministic (a pure
-// function of VERSION.spec — no dates, no randomness), so `git diff --exit-code .github/status.svg` gates drift the
-// same way the spec registry is gated. The panel is authored in GitHub's DARK palette and its light rendering is
+// version source the README alt-text and root package.json track (gen-readme-version.mjs).
+// In --check mode compare the submitted SVG and README before any regeneration.
+// The panel is authored in GitHub's DARK palette and its light rendering is
 // DERIVED from these bytes (tools/gen-light-svgs.mjs), so there is still one authored artifact — the fork is a
 // generated file, not a second thing to maintain. This replaces an earlier decision that the panel should stay dark on
 // both themes because a terminal is dark on a light page too: the owner reviewed the light panels and asked for this
 // one as well. Borders are VECTOR lines (crisp at any scale), not box-drawing
 // glyphs, so the panel survives mobile widths where an ASCII box in a code block wraps and tears.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { VERSION } from '../packages/ust-protocol/index.mjs';
-import { imageBlock, imageRe } from './lib/readme-image.mjs';   // ONE place knows how a README illustration is written
+import { imageBlock, imageRe, emitArtwork } from './lib/readme-image.mjs';   // ONE place knows how a README illustration is written
 
 const W = 880;
 const PAD = 28;                       // left text margin
@@ -80,11 +80,11 @@ ${parts.join('\n')}
 </g>
 </svg>
 `;
-writeFileSync(new URL('../.github/status.svg', import.meta.url), svg);
+emitArtwork(new URL('../.github/status.svg', import.meta.url), svg);
 // sync the README status image ALT to this content (agents read the alt); the version token is preserved for the machine grep.
 const readmePath = new URL('../README.md', import.meta.url);
 let readme = readFileSync(readmePath, 'utf8');
 const re = imageRe('status');
 if (!re.test(readme)) { console.error('  ✗ README has no <picture> block for .github/status.svg'); process.exit(1); }
-writeFileSync(readmePath, readme.replace(re, imageBlock('status', alt.replace(/\]/g, ')'))));
+emitArtwork(readmePath, readme.replace(re, imageBlock('status', alt.replace(/\]/g, ')'))));
 console.log(`  ✓ .github/status.svg + README alt → ${VERSION.spec} (TUI status panel, deterministic from VERSION.spec)`);

@@ -8,13 +8,14 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { listTools } from '../../packages/ust-mcp/index.mjs';
 import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
-  siblingRangeDrift, publishAction, reviewCommand } from './policy.mjs';
+  siblingRangeDrift, publishAction, reviewCommand, readerSelector, exampleResult, submittedArtwork } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const { vectors } = JSON.parse(read('vectors.json'));
 const rules = {
   S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume,
   S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift, S8: publishAction, S9: reviewCommand,
+  S10: readerSelector, S11: exampleResult, S12: submittedArtwork,
 };
 
 for (const { id, rule, input, expected } of vectors) {
@@ -762,4 +763,18 @@ test('MCP reports the checkout tools and suggests only its own observed latest v
   assert.deepEqual(probe({ latest: next }, {}, false), []);
   assert.deepEqual(probe({ latest: next }, { NO_UPDATE_CHECK: '1' }), []);
   assert.deepEqual(probe({ latest: next }, { CI: 'true' }), []);
+});
+
+test('the byte comparison detects stale Git input even with a freshly rendered working file', () => {
+  const panel = Buffer.from('new panel');
+  const same = indexed => submittedArtwork({ expected: panel, indexed, working: panel });
+  assert.equal(same(Buffer.from(panel)), true);
+  assert.equal(same(undefined), false);
+  assert.equal(same(Buffer.from('old panel')), false);
+});
+
+test('the reference verdict controls agreement between the program and the page', () => {
+  const { input } = vectors.find(v => v.id === 'shared-mistake');
+  assert.equal(exampleResult(input), false);
+  assert.equal(exampleResult({ ...input, output: input.expected, printed: input.expected }), true);
 });

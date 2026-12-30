@@ -8,6 +8,7 @@
 // it. Re-running the derivation is the only check that closes both.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { toLight, unmappedColours, lightName, imageRe, altOf, isDarkOnly, DARK_ONLY } from './lib/readme-image.mjs';
+import { submittedArtwork } from './release-checks/policy.mjs';
 
 const DIR = new URL('../.github/', import.meta.url);
 const README = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
@@ -22,6 +23,17 @@ for (const name of DARK_ONLY) {
   check(!/<picture>[\s\S]{0,400}\.github\/' + name + '\.svg/.test(README), name + ' is dark-only yet sits in a <picture> block');
 }
 check(darks.length > 0, 'no dark panels found — the gate would pass vacuously');
+
+// Negative controls for the same comparison used by all three generators. A regenerated
+// working copy can mask a missing or stale submission even when every on-disk pixel agrees.
+const reference = Buffer.from(README);
+const matchesArtwork = (expected, indexed, working) => submittedArtwork({ expected, indexed, working });
+const stale = Buffer.concat([reference, Buffer.from(' ')]);
+check(matchesArtwork(reference, reference, reference), 'identical artwork rejected');
+check(!matchesArtwork(reference, null, reference), 'untracked artwork accepted');
+check(!matchesArtwork(reference, stale, reference), 'regeneration hid a stale submission');
+check(!matchesArtwork(reference, reference, null), 'missing working copy accepted');
+check(!matchesArtwork(reference, reference, stale), 'working copy drift accepted');
 
 for (const f of darks) {
   const base = f.replace(/\.svg$/, '');

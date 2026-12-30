@@ -2652,6 +2652,14 @@
       "code": "tools/release-checks/policy.mjs :: reviewCommand",
       "vector": "tools/release-checks/vectors.json :: different-artifact",
       "test": "tools/release-checks/checks.test.mjs :: Run the real brief gate with a correct checkout count and a substituted command. Query the stdio server with isolated registry responses and compare all tool names."
+    },
+    {
+      "round": 289,
+      "math": "tools/release-checks/MODEL.md :: M11. Reproducing a printed result",
+      "spec": "tools/release-checks/SPEC.md :: S11. Reproducing a printed result",
+      "code": "tools/release-checks/policy.mjs :: exampleResult",
+      "vector": "tools/release-checks/vectors.json :: shared-mistake",
+      "test": "tools/release-checks/checks.test.mjs :: The reference verdict controls agreement between the program and the page. S10 and S12 also bind the selected package and submitted artwork. The reader path gate executes the README, recipes, CLI and MCP."
     }
   ],
   "first_accounted_round": 76,

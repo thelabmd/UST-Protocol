@@ -112,6 +112,34 @@ The optional MCP update notice reads only `latest` for its own scoped package. R
 that same package pinned to the observed version only when it is newer. Remain silent on opt-out,
 unsupported versions and failed observations.
 
+## S10. Reader package selection
+
+Check installation commands in the root, extension, workspace and recipe guides, the agent
+instructions and the MCP client configuration. For each workspace package use the bare
+manifest name or that name followed by `@latest`. Require the MCP client to start the same
+command shown in the shell examples. Preserve historical pins and release measurements.
+Compare the published baseline and the checkout by tool name using `tools/list`.
+
+## S11. Reproducing a printed result
+
+Read the example and its expected lines from the Markdown. Run the program at the documented
+root with no inherited credentials. Compare stdout after removing trailing line endings with
+the printed sequence and a separate expected sequence. Reject missing output or a failed run.
+For `ust verify --offline`, check exit 0 for `VALID:LIGHT`, 1 for `INVALID` and 2 for
+`INDETERMINATE` using the signed vector, its one-value mutation and the unresolved name.
+
+Check a missing witness, a caller assertion alone and its explicit acceptance separately.
+Keep `independently_verified: false` visible on the override. Check the two axes of TOP
+independently. The offline checks do not certify the ongoing availability of any publisher.
+
+## S12. Submitted artwork
+
+Run the status and panel generators in check mode before deriving the light variants.
+For each expected output, including README image descriptions, compare the expected bytes
+with both the Git index and disk. Reject an absent or stale copy even if the other copy
+is correct. Run the comparison before any rewriting command in the spec sync step.
+Only the explicit generation path may write the artwork.
+
 ## Evidence
 
 | Model | Rule | Implementation in [policy.mjs](policy.mjs) | Fixed examples in [vectors.json](vectors.json) |
@@ -125,6 +153,9 @@ unsupported versions and failed observations.
 | [M7](MODEL.md#m7-workspace-dependency-records) | S7 | `siblingRangeDrift` | `matching-ranges`, `stale-range`, `missing-range`, `extra-range`, `moved-range` |
 | [M8](MODEL.md#m8-publication-and-retries) | S8 | `publishAction` | `ordinary-run`, `pack-only`, `obsolete-promotion`, `conflicting-flags`, `first-publish`, `pending-publish`, `already-current`, `retry-lag`, `newer-tag`, `unknown-publish` |
 | [M9](MODEL.md#m9-review-instructions-and-measurements) | S9 | `reviewCommand` | `review-checkout`, `review-tests`, `review-archives`, `retired-channel`, `local-server`, `different-artifact`, `unknown-source` |
+| [M10](MODEL.md#m10-reader-package-selection) | S10 | `readerSelector` | `bare-package`, `scoped-latest`, `legacy-selector`, `other-package` |
+| [M11](MODEL.md#m11-reproducing-a-printed-result) | S11 | `exampleResult` | `matching-verdict`, `wrong-promise`, `wrong-output`, `shared-mistake`, `failed-process`, `missing-result` |
+| [M12](MODEL.md#m12-submitted-artwork) | S12 | `submittedArtwork` | `matching-panel`, `missing-panel`, `untracked-panel`, `stale-panel`, `regenerated-panel` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

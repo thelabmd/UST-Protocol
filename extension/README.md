@@ -46,7 +46,7 @@ content **regenerated from the signed bytes** (the sender's preamble is never di
 locally. Or use the [web verifier](https://verify.ustprotocol.com/), or the reference from npm:
 
 ```
-npm i ust-protocol@rc
+npm i ust-protocol@latest
 node -e "import('ust-protocol').then(P=>console.log(P.verify(JSON.parse(Buffer.from(process.argv[1],'base64').toString('utf8')),{context:'data'})))" '<paste the base64>'
 ```
 

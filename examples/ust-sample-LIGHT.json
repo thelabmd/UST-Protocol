@@ -1,0 +1,33 @@
+{
+  "ust": "1.0",
+  "state": {
+    "id": {
+      "domain_shard": "sha256:40dc6b0dad81d8f5f17a9c3b93fd2b6b7090b0170ebcf77a3434ee93787e5feb",
+      "ust_id": "ust:20260628.1450",
+      "key_id": "sha256:40dc6b0dad81d8f5f17a9c3b93fd2b6b7090b0170ebcf77a3434ee93787e5feb",
+      "class": "observation"
+    },
+    "time": {
+      "generated_at": "2026-06-28T14:03:12Z",
+      "valid_from": "2026-06-28T14:00:00Z",
+      "valid_to": "2026-06-28T15:00:00Z"
+    },
+    "data": {
+      "d": {
+        "kind": "captured",
+        "value": {
+          "v": "0"
+        }
+      }
+    },
+    "hashes": {
+      "d": "sha256:c5242cd9bba3a3b37aa6b2ce8b7ac4f2f2cfad0cea8a4e5aa46e440d7ab58772"
+    }
+  },
+  "sig": {
+    "alg": "Ed25519",
+    "key_id": "sha256:40dc6b0dad81d8f5f17a9c3b93fd2b6b7090b0170ebcf77a3434ee93787e5feb",
+    "pub": "PM0kHP_Js2GARLl9A22GFFk9iwF8NA8d7odzOFUXZUs",
+    "sig": "M6nVSWr5bXQAmluoiJZxj4shw1Cb0mKArXiGBJEIKs0XuH58KNNjmgGQezU20Ufi3Nrl3rEp2Unv__wlpVhGCQ"
+  }
+}

@@ -195,3 +195,21 @@ export function reviewCommand({ source, command, names, binary }) {
       return false;
   }
 }
+
+// S10. Check the package argument before resolving a mutable registry tag.
+export function readerSelector({ name, arg }) {
+  return typeof name === 'string' && name.length > 0 && (arg === name || arg === name + '@latest');
+}
+
+// S11. A correct-looking page and a wrong implementation can agree with each other.
+export function exampleResult({ status, output, printed, expected }) {
+  return status === 0 && typeof expected === 'string' && expected.length > 0 &&
+    output === printed && printed === expected;
+}
+
+// S12. The vectors use UTF-8 strings. The generators pass Git and working bytes directly.
+export function submittedArtwork({ expected, indexed, working }) {
+  const bytes = value => typeof value === 'string' ? Buffer.from(value) : Buffer.isBuffer(value) ? value : null;
+  const target = bytes(expected);
+  return !!target?.length && bytes(indexed)?.equals(target) === true && bytes(working)?.equals(target) === true;
+}

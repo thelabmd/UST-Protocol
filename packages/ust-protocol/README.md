@@ -40,7 +40,7 @@ adapter for browsers and Workers — same rules, same results).
 ## Install
 
 ```
-npm i ust-protocol@rc
+npm i ust-protocol@latest
 ```
 
 ## Verify a document
@@ -53,10 +53,9 @@ const r = verify(doc);
 // The verdict CARRIES ITS TIER — a bare 'VALID' is never emitted. Test with isValid(r), not r.result === 'VALID'.
 ```
 
-- **`VALID`** — well-formed, hashes match the data, signature checks out: the document **is** what the publisher
-  committed to, unchanged.
-- **`INVALID`** — a check failed (tampering, bad signature, malformed) — with an `error` code.
-- **`INDETERMINATE`** — something needed for a higher tier was *unavailable* (not a failure; retry).
+- **`VALID:LIGHT`, `VALID:HIGH` or `VALID:TOP`** — the signed contents check out. The tier tells you what else the evidence establishes.
+- **`INVALID`** — a check failed. The `error` field identifies the failure.
+- **`INDETERMINATE`** — a required claim remains unresolved. A domain name without sufficient evidence is one example.
 
 ## Run it end to end — copy this file and it works
 
@@ -73,10 +72,10 @@ const doc = await signObservation(signer, {
 });
 
 const v = verify(doc);
-console.log(v.result, isValid(v), contentHash(doc).slice(0, 20) + '…');   // VALID:LIGHT true sha256:…
+console.log(v.result, isValid(v), contentHash(doc).slice(0, 20) + '…');   // → VALID:LIGHT true sha256:…
 
 doc.state.data.reading.value.temp_c = '99.9';                 // tamper with one leaf
-console.log(verify(doc).result, verify(doc).error);           // INVALID E-CANON
+console.log(verify(doc).result, verify(doc).error);           // → INVALID E-CANON
 ```
 
 Identity here is the KEY, not a name — `domain_shard` is the signer's own `key_id`, so nothing is claimed that
@@ -105,75 +104,72 @@ const keylog = [await seal(buildKeyLogEntry(
   { domain_shard: DOMAIN, ust_id: 'ust:20260730.12', key_id: root.key_id },
   T, { op: 'add', pub: op.pub }, contentHash(genesis)), root)];
 
-console.log(resolveKeys(genesis, keylog).active.size);   // 2 — root and operational. NOTE: a Map, not an object
+// The active key map contains the root and operational keys.
+console.log(resolveKeys(genesis, keylog).active.size);   // → 2
 
 // 3. a document that CLAIMS the name, signed by the operational key
 const doc = await seal(buildState(
   { domain_shard: DOMAIN, ust_id: 'ust:20260730.12', key_id: op.key_id, class: 'observation' },
   T, { reading: { kind: 'captured', value: { temp_c: '21.4' } } }), op);
 
-console.log(verify(doc, { genesis, keylog }).result);    // INDETERMINATE — no no-fork evidence yet
-console.log(verify(doc, { genesis, keylog, noForkConfirmed: true, acceptConsumerOverride: true }).result);  // VALID:HIGH
+console.log(verify(doc, { genesis, keylog }).result);    // → INDETERMINATE
+console.log(verify(doc, { genesis, keylog, noForkConfirmed: true }).result);  // → INDETERMINATE
+console.log(verify(doc, { genesis, keylog, noForkConfirmed: true, acceptConsumerOverride: true }).result);  // → VALID:HIGH
 ```
 
-**Why the last two lines differ, and why that is the point.** `noForkConfirmed` is the CALLER asserting there is no
-rival genesis — an air-gap assertion. It does not grant itself force: the consumer must also `acceptConsumerOverride`,
-because independence is the consumer's property, never the publisher's claim. Without either, a name claim the
-verifier cannot confirm is `INDETERMINATE` — *unavailable*, not *false*. In production you supply real no-fork
-evidence (a witness log, an anchored name-map) and the same document reaches HIGH without any override.
+**Why only the last call reaches HIGH.** The genesis and key log establish the chain.
+`noForkConfirmed` records the consumer's assertion that there is no competing genesis.
+`acceptConsumerOverride` tells the verifier to rely on that assertion. The result still reports
+`consumer-override` and `independently_verified: false`. Only accept that policy if you have
+a separate basis for the assertion. A verified publisher witness can corroborate the name
+without an override.
 
 ## What it proves — and what it doesn't
 
-UST proves **fixation, not truth**: *this publisher committed to this data, at this time, unchanged.* It does
-**not** prove the data is *correct* — a publisher can sign a wrong reading. You learn **whom to hold accountable**
-and **that nothing was tampered** — a real, bounded guarantee, not an oracle of truth.
+A valid signature binds the data to a key. The data itself may be wrong. Check identity before
+attributing it to a publisher, and check time before relying on a deadline.
 
-## Trust tiers — same document, more trust as you bring more
+## Trust tiers
 
 | Tier | You also supply | You learn |
 |------|-----------------|-----------|
-| **LIGHT** | nothing (the document alone) | integrity + a *claimed* publisher (`self-asserted`) |
-| **HIGH** | the publisher's genesis + key-log (+ witness) | the key is *provably bound* to the publisher's name. Strength `corroborated` (the publisher's own witness shows no rival) or `authoritative` (**independent** non-membership: an anchored name-map inclusion, or a caller air-gap assertion) — only `authoritative` surfaces the definitive `publisher` and reaches TOP |
-| **TOP** | an anchor proof | the document provably existed by a point in time (a stream range is `chain-consistent` — no-deletion; full `complete` needs the signed-cadence grid) |
+| **LIGHT** | a key-form observation | the signed data and key agree, with a claimed time frame |
+| **HIGH** | the chain and sufficient name evidence under your policy | identity may be `corroborated` or `authoritative`. Check for an explicit consumer override |
+| **TOP** | authoritative identity and anchored time | the document existed by a proven point in time |
 
-```js
-// HIGH — resolve name authority
-verify(doc, { genesis, keylog, noForkConfirmed: true, requireAuthoritative: true });
+A name-form observation can be `INDETERMINATE` on its own. A corroborated name with verified
+time still gives HIGH. Stream completeness is a separate range verdict.
 
-// TOP — verify a time-anchor's inclusion proof (substrate confirmation is delegated to the caller)
-import { verifyAnchor } from 'ust-protocol';
-verifyAnchor(content_hash, proof);
+## Discover the publisher's evidence
+
+For a domain name, `resolveByDiscovery` can fetch the genesis, key log and witness, then
+verify the document using the resolved chain. The result depends on the evidence available.
+The example uses three optional connectors. Install the ones needed for your proofs.
+
+```bash
+npm i @ust-protocol/ots-verify @ust-protocol/rekor-verify @ust-protocol/rfc6962-verify
 ```
-
-## Automatic HIGH — resolution + witness (the document brings its own name)
-
-A document carries its own `domain_shard`. `resolveByDiscovery` fetches that publisher's discovery pair
-(`/.well-known/ust-genesis` + `ust-keylog`) and its **witness** (`/.well-known/ust-witness`), resolves the
-chain, and re-verifies with the capacity grant — so **HIGH is automatic**, not an expert dance:
 
 ```js
 import { resolveByDiscovery, combineSubstrates } from 'ust-protocol';
 import { substrateVerify as ots }   from '@ust-protocol/ots-verify';    // Bitcoin (opt-in)
 import { substrateVerify as rekor } from '@ust-protocol/rekor-verify';  // Sigstore Rekor (opt-in)
+import { inclusionVerify } from '@ust-protocol/rfc6962-verify';
 
-const { verdict, resolution } = await resolveByDiscovery(doc, { context: 'data' },
+const { verdict } = await resolveByDiscovery(doc,
+  { context: 'data', inclusionVerify },
   { substrateVerify: combineSubstrates([ots, rekor]) });
-// verdict.result === 'VALID:HIGH', identity.strength === 'corroborated' when the publisher's witness shows one
-// anchored active genesis. That is CORROBORATION, not independent no-fork: the publisher could omit a rival from
-// its own list, so `authoritative` needs an INDEPENDENT anchored name-map (or an air-gap noForkConfirmed:true).
-// resolution.noFork = 'served-list (corroborated)' | 'caller-asserted (authoritative)' | 'HIGH pending — …'.
+console.log(verdict.result, verdict.identity?.strength, verdict.time?.strength);
 ```
 
-- **corroborated ≠ authoritative** (§12.1a, formal model F.5a): a served witness proves *membership* (this
-  genesis is anchored), never *non-membership* (no rival exists). The honest verdict is `corroborated`;
-  `authoritative` requires independent non-membership. The witness anchor is still cross-checked against its substrate
-  (Bitcoin via `@ust-protocol/ots-verify`, Rekor via `@ust-protocol/rekor-verify`) — the endpoint is only an
-  index, the anchor is the independent truth. Two anchored genesis roots ⇒ `E-GENESIS` (fork).
-- **the verifier embeds no blockchain.** Substrate checks are an *injection* (`combineSubstrates` routes by
-  substrate; an unknown one ⇒ `INDETERMINATE`, never a faked HIGH). Zero-dep core stays portable.
-- **SSRF-guarded**: `isPublicDnsShard` runs before any discovery fetch — an untrusted document cannot point
-  the verifier at an internal address.
-- untrusted bytes go through `verifyJson(raw)` (duplicate-key + admission checks *before* parse), never
+- A verified publisher witness showing a single active anchored genesis can support `corroborated`
+  identity (§12.1a, formal model F.5a). An independent check for a competing root needs a trusted
+  witness or an authenticated name map. Two competing active anchored roots are a fork.
+- Inclusion links the document to a root. The substrate connector checks the anchor for that
+  root. Inspect `verdict.time` separately from the evidence about the name.
+- Discovery applies `isPublicDnsShard` before fetching. For an untrusted destination, also apply
+  the DNS and address checks in the `ust-protocol/ssrf` helper, as the CLI does.
+- Untrusted bytes go through `verifyJson(raw)` (duplicate-key + admission checks *before* parse), never
   `JSON.parse` → `verify`.
 
 ## Create

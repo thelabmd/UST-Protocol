@@ -91,3 +91,25 @@ export function altOf(readme, name) {
   const m = /<img alt="([\s\S]*?)" src=/.exec(block[0]);
   return m ? unescAlt(m[1]) : null;
 }
+
+// #191. A generated file can already look right on disk after an earlier command recreated
+// it. Check the bytes submitted to Git as well. A missing blob must fail even in a clean tree.
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { relative, sep } from 'node:path';
+import { submittedArtwork } from '../release-checks/policy.mjs';
+
+export function emitArtwork(url, contents) {
+  if (!process.argv.includes('--check')) return writeFileSync(url, contents);
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const path = relative(root, fileURLToPath(url)).split(sep).join('/');
+  const blob = spawnSync('git', ['cat-file', 'blob', ':' + path], { cwd: root });
+  const indexed = blob.status === 0 ? blob.stdout : null;
+  const working = existsSync(url) ? readFileSync(url) : null;
+  const expected = Buffer.from(contents);
+  if (!submittedArtwork({ expected, indexed, working })) {
+    const where = indexed?.equals(expected) ? 'working tree' : 'Git index';
+    throw new Error(`${path} is missing or stale in the ${where}. Run npm run generate:artwork, review and stage the result.`);
+  }
+}

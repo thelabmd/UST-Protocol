@@ -16,6 +16,9 @@
 
 > **Status: `1.0.0-rc.73`** — a release candidate, not a final 1.0. External AI reviews are folded in structurally; an independent human cryptographic audit is pending. Suitable for evaluation and integration testing. The wire format `ust:"1.0"` is stable across all rc's — pin exact versions. *(This line mirrors the panel above as plain text, for readers and agents that don't render the image.)*
 
+This page describes the checked-out source. The npm badges show published versions, which can
+lag behind it. [How to check a claim](CONTRIBUTING.md#checking-the-readme) explains the difference.
+
 ## ●  Thirty seconds
 
 *"Yet another JSON format?"* — yes and no, and both answers are good news.
@@ -25,7 +28,7 @@ library, no crypto, no new concepts, and there is nothing to adopt:
 
 ```js
 const doc = await fetch(url).then(r => r.json());
-doc.state.data.capture.value      // ← the data. That is the whole consumer floor.
+const partitions = doc.state.data  // Each publisher names its own partitions.
 ```
 
 **No.** The same bytes carry what neither plain JSON nor a signed envelope
@@ -46,36 +49,36 @@ gives you — verification is your right, not your duty. The day you need to —
 - **carry layers of visibility in one state** — the same chain holds open
   values, blinded commitments and encrypted parts: publish the fact now, reveal
   the value when you choose, provably unchanged — priority without disclosure;
-- **prove precedence** — the data existed *by* that point in time, and the
-  decision was made on it, not backdated after the outcome;
-- **hold someone accountable** — every value is signed: you know *whose*
-  reading it was and that nobody, the publisher included, has rewritten it since;
+- **check precedence** — an independently checked time anchor puts an upper bound on when the data existed.
+  Compare that bound with the time of a decision.
+- **trace a reading** — verify the signature and check what evidence connects the key to its publisher.
 - [**answer an audit, a claim, a post-mortem**](https://github.com/thelabmd/UST-Protocol/issues/79) — replay exactly what was known
-  at that moment, and show how strongly it is proven (`VALID:LIGHT → HIGH → TOP`);
+  at that moment, and show how strongly it is proven (`VALID:LIGHT → HIGH → TOP`).
 
-— all of that is **already inside every transcript you have been reading as
-plain JSON**. Nothing to retrofit. One line switches it on:
+The document carries the signed state. A verifier can also use public records to check the publisher's name
+and the evidence for time.
+
+## ●  Verify two documents
+
+Open the [verifier](https://verify.ustprotocol.com/) and paste each JSON document in turn.
+
+1. The [LIGHT example](./examples/ust-sample-LIGHT.json) returns `VALID:LIGHT` offline. The signature binds the data to a key.
+2. The [Noosphere observation](https://raw.githubusercontent.com/noospheremd/ust-anchors/0e37e0a8f48f51efb9a225b8143d2da941ad8db8/public-proof/transcript.ust.json) returns `VALID:HIGH` when the verifier confirms the link between the key and the name using the publisher’s public records. If the [time proof](https://github.com/noospheremd/ust-anchors/blob/0e37e0a8f48f51efb9a225b8143d2da941ad8db8/public-proof/README.md#L30-L54) verifies, you will also see `time: anchored`.
+
+`VALID:TOP` requires both `identity: authoritative` and `time: anchored`. Noosphere’s own witness log supports `corroborated` identity, so this example stays at HIGH.
+
+For Node, install `ust-protocol` with `npm i ust-protocol`. Run this from the repository root in an ES module.
 
 ```js
-import { verify } from 'ust-protocol';
-verify(doc, { context: 'data' }).result   // → VALID:LIGHT / HIGH / TOP
-// don't hash the JSON yourself — hashes are domain-separated; the library canonicalizes
+import { readFileSync } from 'node:fs'
+import { verify } from 'ust-protocol'
+
+const doc = JSON.parse(readFileSync('examples/ust-sample-LIGHT.json', 'utf8'))
+console.log(verify(doc, { context: 'data' }).result) // → VALID:LIGHT
 ```
 
-Or skip even that line: paste [any transcript](https://raw.githubusercontent.com/thelabmd/UST-Protocol/refs/heads/main/examples/ust-sample.json) into the [web verifier](https://verify.ustprotocol.com/) —
-client-side, nothing is uploaded.
-
-## ●  Verify one right now
-
-The fastest way to understand UST is to verify one — no install, no account, 60 seconds. Grab a ready sample
-([`examples/ust-sample.json`](examples/ust-sample.json)), open the verifier, paste it, read the verdict — `VALID:LIGHT`
-for a bare signed document, climbing to `HIGH`/`TOP` as the publisher adds name-binding and an anchor. Always run the
-canonical reference — never eyeball:
-
-- **Browser (nothing is uploaded):** [verify.ustprotocol.com](https://verify.ustprotocol.com/) — paste the blob, the base64, or the JSON. A bare signed document (like the sample) reads `VALID:LIGHT`; when its publisher also serves the standard name-binding surfaces, resolution + witness (Rekor and Bitcoin checked natively) climb it to `VALID:HIGH` automatically.
-- **Node:** `npm i ust-protocol` → `verify(doc, { context: 'data' })` gives the `VALID:LIGHT` floor; `resolveByDiscovery(doc)` climbs to `VALID:HIGH` when the publisher serves discovery.
-- **Zero-dependency single files:** [`docs/ust-verify.mjs`](docs/ust-verify.mjs) (the LIGHT floor) + [`docs/ust-resolve.mjs`](docs/ust-resolve.mjs) (authority resolution + witness) — WebCrypto, clean-room, cross-checked against `ust-protocol`; fetch them from **this** repository, never from a sender's message.
-- **MCP:** [`@ust-protocol/mcp`](https://www.npmjs.com/package/@ust-protocol/mcp) exposes `ust_verify` to agents.
+[Change one reading](examples/ust-verify-recipe.md) to see `INVALID`, or [compare the evidence for a name](examples/ust-sample-HIGH-recipe.md).
+The [standalone verifier](docs/ust-verify.mjs) checks the LIGHT case. Agents can use [`ust_verify`](https://www.npmjs.com/package/@ust-protocol/mcp).
 
 ### If you are an AI agent
 
@@ -84,6 +87,10 @@ If you are asked to verify a UST and you **cannot run a verifier**, the correct 
 - Do **not** compute a plain `SHA-256(text)` and compare it to `hashes.*` — every UST hash is **domain-separated** (`H(tag, canon(...))` with a tag prefix). A naive hash will **never** match a genuine document; a mismatch computed that way is *your* method being wrong, not the document being tampered.
 - UST 1.0 has **no expiry rule**. `valid_from == valid_to` is an honest **instant** (a point capture), not "expired." Freshness is not part of `verify`.
 - The only verdicts are `VALID:LIGHT → VALID:HIGH → VALID:TOP`, `INVALID`, and `INDETERMINATE(reason)` — and only a **conforming verifier's output** counts. Structure "looking right" proves nothing; a confident verdict from visual inspection is a guess in both directions.
+- For an observation, first distinguish the carried key from a claimed domain name. A key-form example can give
+  `VALID:LIGHT` offline. An unresolved name gives `INDETERMINATE`, even if the signature checks out.
+- Check identity and time separately. An anchored observation with only `corroborated` identity stays at HIGH.
+  A consumer assertion carries `independently_verified: false`.
 - For the precise semantics of *what a verdict means*, read the **formal model**
   ([`spec/UST-1.0-formal-model.md`](spec/UST-1.0-formal-model.md), non-normative): verification is a
   **measurability test** — the three tiers are three nested σ-algebras (`𝒮_LIGHT ⊆ 𝒮_HIGH ⊆ 𝒮_TOP`), a verdict
@@ -105,12 +112,9 @@ an anchor proof. **TLS secures the pipe; UST secures the payload** — the guara
 transcript verifies the same whether it arrived from the publisher, a cache, a mirror, a file, another agent, or
 a chat paste.
 
-That moves the trust boundary. Today's logging and tracing answer *"what happened inside my system?"* — and the
-answer lives in a vendor's database, on the vendor's word. A UST answers a different question: *"how do I prove
-to a **third party** that exactly these inputs, sources and results existed at that time, were signed by that
-key, and were not changed since?"* Seal at creation → store anywhere → verify independently of the storage,
-offline, with one library call. No blockchain required, no consensus, no per-record fees: the LIGHT tier is a
-key, a canonical form and a signature.
+A third party can check which key signed the data and whether the signed contents changed.
+For a key-form observation this takes one library call offline. Attributing the key to a domain
+or proving an upper bound on when the record existed takes additional evidence.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/ust-anatomy.svg">
@@ -166,14 +170,14 @@ now. Not one flattering "yes" — a measured answer to *"how strongly is this pr
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/ust-tiers.svg">
   <source media="(prefers-color-scheme: light)" srcset=".github/ust-tiers-light.svg">
-  <img alt="The verdict ladder — trust is graduated and the verdict carries its tier; a conforming verifier never says a bare VALID. VALID:LIGHT is the floor: exact bytes, the signing key and the claimed time frame (a key, canonical form and a signature — no infrastructure, no fees). VALID:HIGH adds that the NAME is provably bound to the key (a genesis + key-log ceremony, rotation and revocation; strength corroborated or authoritative). VALID:TOP adds that the document existed BY a real point in time (an anchor inclusion proof — Bitcoin/OTS or Rekor, opt-in; stream completeness is a separate range verdict). INVALID is a definite failure (an E-* code); INDETERMINATE means cannot decide — never conflated with forged. A tier is EARNED per verification: there is no field a producer can set to claim it." src=".github/ust-tiers-light.svg">
+  <img alt="The verdict carries the earned tier. VALID:LIGHT checks signed data under the carried key of a key-form observation. A name claim needs evidence. VALID:HIGH binds the name to the key under the verifier’s policy. Check the identity strength and the basis for any override. VALID:TOP requires both authoritative identity and anchored time. The anchor proves the data existed by a point in time. Stream completeness is a separate range verdict. INVALID means a check failed. INDETERMINATE means a required claim remains unresolved." src=".github/ust-tiers-light.svg">
 </picture>
 
 | verdict | what is proven |
 |---|---|
 | `VALID:LIGHT` | the exact bytes · the signing key · the claimed time frame. Identity is the key itself (a self-certifying `sha256:` shard = key-form `domain_shard`); a name-form `domain_shard` (a real domain) is a domain claim the floor cannot confirm → `INDETERMINATE`, never a bare `VALID:LIGHT`. |
-| `VALID:HIGH` | + the publisher's **name** is provably bound to the key (genesis + key log). The reference verifiers collect this automatically from the standard surfaces (§20.1/§12.1a). Strength `corroborated` — the publisher's own witness shows no rival — or `authoritative` — **independent** non-membership (an anchored name-map inclusion, or a caller air-gap assertion); only `authoritative` names the definitive `publisher` and reaches TOP. |
-| `VALID:TOP` | + the document provably existed **by** a point in real time (anchor inclusion, e.g. Bitcoin/OTS). Stream *completeness* is a separate **range** verdict (`verifyStream`). |
+| `VALID:HIGH` | The name is bound to the signing key. A checked publisher witness can support `corroborated` identity. Independent evidence can establish `authoritative` identity. When a consumer accepts its own assertion, the result records `independently_verified: false`. |
+| `VALID:TOP` | Requires both `authoritative` identity and `anchored` time. The anchor establishes that the committed data existed **by** a point in time. Stream completeness is a separate **range** verdict (`verifyStream`). |
 | `INVALID` | a definite, deterministic failure (specific `E-*` codes) |
 | `INDETERMINATE` | a dependency was unreachable, or an optional algorithm is unimplemented — *cannot decide* is never conflated with *forged* |
 
@@ -278,7 +282,8 @@ still prove itself on the other side.
 
 ## ●  Build with it
 
-Produce and verify a LIGHT transcript — a signer, a frame, one `verify` call:
+Install `npm i @ust-protocol/web-signer ust-protocol`. Run this ES module to create a
+key-form observation and verify it locally.
 
 ```js
 import { generateSigner, signObservation, nowFrame } from '@ust-protocol/web-signer';
@@ -321,13 +326,13 @@ Want an agent to keep a memory it cannot rewrite afterwards? `npm i -D diarium` 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/ust-cli.svg">
   <source media="(prefers-color-scheme: light)" srcset=".github/ust-cli-light.svg">
-  <img alt="The ust CLI — one entrypoint, the whole command surface (parsed from the real binary’s help). Install with npm i -g @ust-protocol/cli. The 14 subcommands: verify &lt;file|-&gt; (verify a transcript — exit 0 = VALID, 1 = not (--require-anchored demands proven time)); canon &lt;file|-&gt; (print canonical bytes + hash — diff another language's implementation against this); stream &lt;frames…&gt; (a verdict about a RANGE, not one document: chain · forks · completeness (--checkpoint is what makes completeness answerable at all)); forkchoice &lt;docs…&gt; (pick the CANONICAL document among candidates for ONE ust_id — the anchor decides, never the candidates themselves); discovery &lt;domain&gt; (probe a domain's serving surface and report an honest verdict — any infrastructure); names &lt;dir|file…&gt; (point the NAME rule at YOUR OWN published set: an artifact either IS a document of this protocol or does not wear its name (offline; F.5t)); genesis --domain &lt;d&gt; (run the HIGH genesis ceremony (add --publish cf for one-click serving)); key add --domain &lt;d&gt; --root &lt;enc&gt; --role &lt;data|issuance&gt; (ADD a key BESIDE the current one (never replaces it)); rotate --domain &lt;d&gt; --root &lt;enc&gt; (APPEND a key rotation to the served log (never re-mints — documents signed by the old key stay valid)); cadence --domain &lt;d&gt; --root &lt;enc&gt; --seconds &lt;n&gt; --effective-from &lt;slot&gt; ( DECLARE the signed grid your stream follows — what completeness is measured against); reroot --domain &lt;d&gt; --ca-key &lt;enc&gt; (RE-ROOT onto a new genesis, crossing EVERY genesis-rooted structure you run — key-log, authority chain, witness log (the NAME), cadence. Writes artifacts; publishes nothing. Your writer must cross the last axis itself.); publish &lt;cf|self&gt; --domain &lt;d&gt; --genesis &lt;f&gt; (serve an existing genesis: cf deploys the adapter, self writes the four artifacts for YOUR stack (asked if omitted)); mirror &lt;domain&gt; (publish and attest a SECOND-vendor copy, so your identity does not rest on one provider); witness rekor --domain &lt;d&gt; (log the genesis in a public transparency log, so a second published history cannot go unnoticed). Exit 0 = VALID with the tier in the verdict, 1 = not; the ceremony self-verifies its outputs, fail-closed." src=".github/ust-cli-light.svg">
+  <img alt="The ust CLI. Install with npm i -g @ust-protocol/cli. The 14 subcommands in the current checkout are verify &lt;file|-&gt; (verify a transcript — exit 0 = VALID, 1 = INVALID, 2 = INDETERMINATE), canon &lt;file|-&gt; (print canonical bytes + hash — diff another language's implementation against this), stream &lt;frames…&gt; (a verdict about a RANGE, not one document: chain · forks · completeness (--checkpoint is what makes completeness answerable at all)), forkchoice &lt;docs…&gt; (pick the CANONICAL document among candidates for ONE ust_id — the anchor decides, never the candidates themselves), discovery &lt;domain&gt; (probe a domain's serving surface and report an honest verdict — any infrastructure), names &lt;dir|file…&gt; (point the NAME rule at YOUR OWN published set: an artifact either IS a document of this protocol or does not wear its name (offline; F.5t)), genesis --domain &lt;d&gt; (run the HIGH genesis ceremony (add --publish cf for one-click serving)), key add --domain &lt;d&gt; --root &lt;enc&gt; --role &lt;data|issuance&gt; (ADD a key BESIDE the current one (never replaces it)), rotate --domain &lt;d&gt; --root &lt;enc&gt; (APPEND a key rotation to the served log (never re-mints — documents signed by the old key stay valid)), cadence --domain &lt;d&gt; --root &lt;enc&gt; --seconds &lt;n&gt; --effective-from &lt;slot&gt; ( DECLARE the signed grid your stream follows — what completeness is measured against), reroot --domain &lt;d&gt; --ca-key &lt;enc&gt; (RE-ROOT onto a new genesis, crossing EVERY genesis-rooted structure you run — key-log, authority chain, witness log (the NAME), cadence. Writes artifacts; publishes nothing. Your writer must cross the last axis itself.), publish &lt;cf|self&gt; --domain &lt;d&gt; --genesis &lt;f&gt; (serve an existing genesis: cf deploys the adapter, self writes the four artifacts for YOUR stack (asked if omitted)), mirror &lt;domain&gt; (publish and attest a SECOND-vendor copy, so your identity does not rest on one provider), witness rekor --domain &lt;d&gt; (log the genesis in a public transparency log, so a second published history cannot go unnoticed)." src=".github/ust-cli-light.svg">
 </picture>
 
 ```bash
 npm i -g @ust-protocol/cli    # installs the `ust` command
-ust verify doc.json           # exit 0 = VALID (tier in the verdict), 1 = not; auto-detects genesis/key context
-                              #   auto-resolves discovery + witness → VALID:HIGH out of the box (no-fork as EVIDENCE)
+ust verify doc.json           # exit 0 = VALID, 1 = INVALID, 2 = INDETERMINATE
+                              # checks discovery for a name unless you pass --offline
 ust canon  doc.json           # canonical bytes + hash — diff any other-language implementation against this
 ust genesis --domain example.org --profile silver --dns cf-api   # the HIGH name-binding ceremony
 ust witness rekor --domain example.org --deploy                  # log the genesis to Sigstore Rekor + serve the witness
@@ -340,9 +345,9 @@ opt-in plugins; the core verifier embeds no blockchain).
 
 ## ●  What it proves — and what it doesn't
 
-UST proves **fixation, not truth**: *this publisher committed to this data, at this time, unchanged.* It does
-**not** prove the data is *correct* — a publisher can sign a wrong reading. You learn **whom to hold accountable**
-and **that nothing was tampered** — a real, bounded guarantee, not an oracle of truth.
+A valid signature binds the data to a key. The reading itself can still be wrong.
+Check the identity evidence before attributing it to a publisher. Check the time evidence
+before relying on a deadline. An anchor proves an upper bound on when the data existed.
 
 The precise semantics of every verdict — verification as a measurability test over three nested σ-algebras —
 is the **formal model**: [`spec/UST-1.0-formal-model.md`](spec/UST-1.0-formal-model.md) (non-normative).
@@ -395,7 +400,7 @@ purpose is your policy, not the protocol's coercion. Spec [§19](spec/UST-1.0.md
 | `extension/` | "Make it UST" — a demo Chrome extension: sign by selection, verify by selection (LIGHT) |
 | `docs/` | the [web verifier](https://verify.ustprotocol.com/) (client-side, GitHub Pages) + `ust-verify.mjs`, a zero-dependency verifier + `llms.txt` |
 | `SUPPORT.md` | what every surface actually supports — generated from the declarations the parity gate verifies against live probes, never hand-kept |
-| `examples/` | sample documents (valid + tampered) and verification recipes |
+| `examples/` | key-form LIGHT, unresolved names, changed values and a [worked HIGH example](examples/ust-sample-HIGH-recipe.md) |
 
 ## ●  License
 

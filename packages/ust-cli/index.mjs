@@ -1298,17 +1298,18 @@ export function ceremonySummary({ domain, genHash, opKeyId, maxP, cadence, outDi
     '',
     ...ceremonyLimits({ cadence, recovery, checkpointAuthority }),
     '  🎚  tier ladder — where you are',
-    '  LIGHT  ✅ now   — each document verifies self-asserted: signed + intact under its carried key',
-    '  HIGH   ⏳ next  — a verifier RESOLVES genesis→key-log (+ no-fork witness) and your NAME becomes',
-    `                   authoritative:  ${invocation()} verify <doc> --genesis ust-genesis --keylog ust-keylog-0 --no-fork-confirmed`,
-    '  TOP    ⏳ later — anchored TIME for each document (e.g. bitcoin-ots). Stream COMPLETENESS is a',
+    '  LIGHT  🔑 key   — a key-form observation can verify offline under its carried key',
+    '  HIGH   ⏳ name  — serve the genesis, key log and witness. Check the evidence with',
+    `                   ${invocation()} verify <doc>`,
+    '                   --no-fork-confirmed alone cannot establish HIGH.',
+    '  TOP    ⏳ time  — requires authoritative identity and anchored time. Stream completeness is a',
     `                   SEPARATE range verdict:  ${invocation()} stream <frames…> --checkpoint <cp>`,
     '',
     '  ➡️  next moves',
     "  1. operational-key.b64 → your producer's signing-key secret (an env var of YOUR naming), then DELETE the file",
     '  2. revoke the ceremony credentials (wrangler logout + the DNS token)',
     `  3. re-attest the serving contract anytime:  ${invocation()} discovery ${domain}`,
-    '  4. HIGH: run the witness exchange + serve the key log    5. TOP: queue the anchor',
+    '  4. serve the key log and run the witness exchange    5. anchor the document and check inclusion',
     '  ══════════════════════════════════════════════',
   ];
 }
@@ -1428,9 +1429,10 @@ export function whatsNextSummary({ domain, genHash, checks = [] }) {
     '        load operational-key.b64 as its signing-key secret, then DELETE the file',
     `  ${keylogServed ? '✅' : '⬜'} 3. key log resolvable — ${keylogServed ? 'served and chained to this genesis (attested above)' : 'the cf adapter serves it at /.well-known/ust-keylog;'}`,
     ...(keylogServed ? [] : ['        by hand: publish ust-keylog-0 yourself (a verifier needs BOTH to resolve your name)']),
-    '  ⬜ 4. verifiers resolve — YOUR documents then verify HIGH:',
-    `        ${invocation()} verify <doc> --genesis ust-genesis --keylog ust-keylog-0 --no-fork-confirmed`,
-    '  ⏳ later: witness exchange (backs the no-fork assertion) · anchor the stream → TOP',
+    '  ⬜ 4. publish the witness evidence and check what a verifier can establish',
+    `        ${invocation()} verify <doc>`,
+    '        --no-fork-confirmed alone cannot establish HIGH. Check the publisher witness.',
+    '  ⏳ a publisher witness can corroborate a name. TOP requires authoritative identity and anchored time.',
     '',
     '  ─── housekeeping (do these NOW) ───',
     '  · revoke the ceremony credentials:  npx wrangler logout  + delete the DNS token in the dashboard',
@@ -1469,8 +1471,8 @@ export function stageSummary({ genHash, witnesses = [], profile }) {
 }
 
 // ─── ust verify <file|-> [--genesis <f> --keylog <f,f…> [--no-fork-confirmed]] ────────────────────────
-// A lone document can only ever prove LIGHT; HIGH is a property of RESOLUTION (genesis→key-log), so the
-// resolution inputs are FLAGS on the same command — the tier ladder is one tool, not tribal knowledge.
+// A key-form observation can earn LIGHT offline. A name claim needs resolution evidence.
+// Verification accepts discovery records or the corresponding local inputs on the same command.
 // ── `ust explain <doc>` — THE LADDER, and who may move each rung (#137, F.5.1 + F.5p.2) ───────────────────────
 //
 // `ust verify` answers *is this valid for me, now*. This answers the question an integrator actually has: what
@@ -1602,10 +1604,8 @@ async function cmdVerify() {
   }
 
   let { verdict: r } = verifyRaw(raw, opts);
-  // AUTO-RESOLUTION by default (owner: an agent/human receives a HIGH UST and by default sees LIGHT —
-  // or, above the floor, nothing at all): the document carries its own name → fetch the §20.1 discovery
-  // pair from it, resolve, re-verify with the grant. --offline forbids the network. Honesty holds:
-  // HIGH still requires YOUR --no-fork-confirmed — auto-resolution never silently grants authority.
+  // Discovery runs by default unless the caller supplies the chain or disables the network.
+  // A verified publisher witness can corroborate identity. A bare assertion cannot grant HIGH.
   let resolution = null;
   if (!genesisPath) {
     // the SINGLE resolver (ust-protocol resolveByDiscovery, rc.13) — SSRF guard + one-copy flow live there
@@ -1657,9 +1657,7 @@ async function cmdVerify() {
     // fields in isolation; a human reads a line in isolation. The pair is the smallest honest unit either can read.
     // rev93 — the strength and its status print as a PAIR (§15). `time` was already printed that way one line
     // below; identity was not, so a label whose status disqualified it reached a reader with nothing beside it to
-    // say so. The SEAM label is what prints, deliberately, NOT the earned coordinate: on the `--no-fork-confirmed`
-    // path verify() lifts the earned coordinate to `authoritative` while the seam stays `consumer-override`, and
-    // that difference IS the provenance an operator must see — that the authority rests on their own assertion.
+    // say so. Print the evidence source, including consumer-override, even when policy accepts it.
     console.log('  identity : ' + r.identity.strength + '/' + r.identity.status + ' (mode ' + r.identity.mode + ')  ' + (r.publisher ? 'publisher ' + r.publisher : 'publisher_claimed ' + r.publisher_claimed));
     console.log('  time     : ' + r.time.strength + '/' + r.time.status + '   completeness: ' + r.completeness);
     console.log('  ust_id   : ' + r.ust_id + '   class ' + r.class + '   content_hash ' + r.content_hash);
@@ -1688,20 +1686,14 @@ async function cmdVerify() {
       }
     }
     console.log('  tier     : ' + ['LIGHT', 'HIGH', 'TOP'].map((t) => (t === tier ? `[${t}]` : ` ${t} `)).join('→'));
-    if (tier === 'LIGHT' && resolution && !resolution.error && !noFork) {
-      console.log('\n  ℹ️  the name RESOLVED (key belongs to its chain, capacity admitted) but stays provisional');
-      console.log('     without the no-fork witness. Once you have independently confirmed no rival genesis');
-      console.log('     exists, re-run with:  --no-fork-confirmed   → VALID:HIGH');
-    } else if (tier === 'LIGHT' && !genesisPath && !resolution) {
-      console.log('\n  ✅ this is the EXPECTED result for a lone document — it proves the file is signed and');
-      console.log('     intact under the key it carries. HIGH is a property of RESOLUTION, not of the file:');
-      console.log(`     ${invocation()} verify <doc> --genesis <ust-genesis> --keylog <ust-keylog-0> --no-fork-confirmed`);
-    } else if (tier === 'LIGHT' && genesisPath && !noFork) {
-      console.log('\n  ℹ️  resolution ran but the name is not authoritative WITHOUT the no-fork witness check.');
-      console.log('     Once your witness exchange confirms no rival genesis exists, add: --no-fork-confirmed');
+    if (tier === 'LIGHT') {
+      console.log('\n  🔑 the signature binds the data to the key. A domain claim also needs name evidence.');
     } else if (tier === 'HIGH') {
-      console.log('\n  🏛  the NAME is authoritative: genesis→key-log resolved' + (noFork ? ' (+ no-fork asserted by YOU — that assertion is your operator duty)' : ''));
-      console.log('     TOP is next: anchored TIME per document. Completeness is a SEPARATE range verdict (ust stream).');
+      if (r.identity.strength === 'corroborated') {
+        console.log('\n  🏛  the evidence corroborates the name. It cannot rule out a competing root independently.');
+      }
+      console.log('     TOP requires authoritative identity and anchored time.');
+      console.log('     Completeness is a SEPARATE range verdict (ust stream).');
     }
   }
   // three-valued exit contract: absence of information is NOT proven invalidity (F.5)
@@ -3540,6 +3532,6 @@ if (isMain) {
   const cmd = process.argv[2];
 
   const run = { verify: cmdVerify, sign: cmdSign, explain: cmdExplain, canon: cmdCanon, names: cmdNames, genesis: cmdGenesis, key: cmdKey, rotate: cmdRotate, cadence: cmdCadence, reroot: cmdReroot, discovery: cmdDiscovery, publish: cmdPublish, mirror: cmdMirror, stream: cmdStream, forkchoice: cmdForkChoice, witness: cmdWitness }[cmd];
-  if (!run) { const b = banner(); console.error(b + (b ? '' : 'ust — verify machine-readable state\n\n') + "\n  READ & VERDICT — safe, touches nothing\n  ✓ ust verify <file|->        verify a transcript — exit 0 = VALID, 1 = not (--require-anchored demands proven time)\n  ≡ ust canon  <file|->        print canonical bytes + hash — diff another language's implementation against this\n  … ust stream <frames…>       a verdict about a RANGE, not one document: chain · forks · completeness\n                               (--checkpoint is what makes completeness answerable at all)\n  ⑂ ust forkchoice <docs…>     pick the CANONICAL document among candidates for ONE ust_id — the anchor decides,\n                               never the candidates themselves\n  ◇ ust discovery <domain>     probe a domain's serving surface and report an honest verdict — any infrastructure\n  ⌗ ust names <dir|file…>      point the NAME rule at YOUR OWN published set: an artifact either IS a document\n                               of this protocol or does not wear its name (offline; F.5t)\n\n  CEREMONY — touches your identity, needs the root key\n  ◉ ust genesis --domain <d>   run the HIGH genesis ceremony (add --publish cf for one-click serving)\n  + ust key add --domain <d> --root <enc> --role <data|issuance>   ADD a key BESIDE the current one (never replaces it)\n  ↻ ust rotate  --domain <d> --root <enc>   APPEND a key rotation to the served log\n                               (never re-mints — documents signed by the old key stay valid)\n  ~ ust cadence --domain <d> --root <enc> --seconds <n> --effective-from <slot>\n                               DECLARE the signed grid your stream follows — what completeness is measured against\n  ⟳ ust reroot  --domain <d> --ca-key <enc>   RE-ROOT onto a new genesis, crossing EVERY genesis-rooted\n                               structure you run — key-log, authority chain, witness log (the NAME), cadence.\n                               Writes artifacts; publishes nothing. Your writer must cross the last axis itself.\n\n  PUBLISH — writes to the world\n  ▲ ust publish <cf|self> --domain <d> --genesis <f>   serve an existing genesis: cf deploys the adapter,\n                               self writes the four artifacts for YOUR stack (asked if omitted)\n  ▣ ust mirror <domain>        publish and attest a SECOND-vendor copy, so your identity does not rest\n                               on one provider\n  † ust witness rekor --domain <d>   log the genesis in a public transparency log, so a second published\n                               history cannot go unnoticed\n"); process.exit(cmd ? 1 : 0); }
+  if (!run) { const b = banner(); console.error(b + (b ? '' : 'ust — verify machine-readable state\n\n') + "\n  READ & VERDICT — safe, touches nothing\n  ✓ ust verify <file|->        verify a transcript — exit 0 = VALID, 1 = INVALID, 2 = INDETERMINATE\n  ≡ ust canon  <file|->        print canonical bytes + hash — diff another language's implementation against this\n  … ust stream <frames…>       a verdict about a RANGE, not one document: chain · forks · completeness\n                               (--checkpoint is what makes completeness answerable at all)\n  ⑂ ust forkchoice <docs…>     pick the CANONICAL document among candidates for ONE ust_id — the anchor decides,\n                               never the candidates themselves\n  ◇ ust discovery <domain>     probe a domain's serving surface and report an honest verdict — any infrastructure\n  ⌗ ust names <dir|file…>      point the NAME rule at YOUR OWN published set: an artifact either IS a document\n                               of this protocol or does not wear its name (offline; F.5t)\n\n  CEREMONY — touches your identity, needs the root key\n  ◉ ust genesis --domain <d>   run the HIGH genesis ceremony (add --publish cf for one-click serving)\n  + ust key add --domain <d> --root <enc> --role <data|issuance>   ADD a key BESIDE the current one (never replaces it)\n  ↻ ust rotate  --domain <d> --root <enc>   APPEND a key rotation to the served log\n                               (never re-mints — documents signed by the old key stay valid)\n  ~ ust cadence --domain <d> --root <enc> --seconds <n> --effective-from <slot>\n                               DECLARE the signed grid your stream follows — what completeness is measured against\n  ⟳ ust reroot  --domain <d> --ca-key <enc>   RE-ROOT onto a new genesis, crossing EVERY genesis-rooted\n                               structure you run — key-log, authority chain, witness log (the NAME), cadence.\n                               Writes artifacts; publishes nothing. Your writer must cross the last axis itself.\n\n  PUBLISH — writes to the world\n  ▲ ust publish <cf|self> --domain <d> --genesis <f>   serve an existing genesis: cf deploys the adapter,\n                               self writes the four artifacts for YOUR stack (asked if omitted)\n  ▣ ust mirror <domain>        publish and attest a SECOND-vendor copy, so your identity does not rest\n                               on one provider\n  † ust witness rekor --domain <d>   log the genesis in a public transparency log, so a second published\n                               history cannot go unnoticed\n"); process.exit(cmd ? 1 : 0); }
   run().catch((e) => die(e.message || String(e)));
 }

@@ -44,17 +44,16 @@ bounded guarantee rather than an oracle of truth, and the CLI is careful never t
 
 | | |
 |---|---|
-| **Read and judge** | Point it at a document and get `VALID` / `INVALID` / `INDETERMINATE` — never a bare "ok". Print canonical bytes to compare another language's implementation. Judge a whole RANGE of documents at once — chain, forks, completeness. When two documents claim the same moment, decide which is canonical. **None of this touches anything.** |
+| **Read and judge** | Point it at a document and get `VALID:<tier>` / `INVALID` / `INDETERMINATE` — never a bare "ok". Print canonical bytes to compare another language's implementation. Judge a whole RANGE of documents at once — chain, forks, completeness. When two documents claim the same moment, decide which is canonical. **None of this touches anything.** |
 | **Become a publisher** | Run the ceremony that binds your domain to a key, add and retire keys as your operation changes, and declare the grid your stream follows. **Needs your root key**, and the tool never emits an artifact it has not verified first. |
 | **Serve what you published** | Deploy the serving surface on your own stack or one-click on Cloudflare, mirror it to a second vendor so your identity does not rest on one provider, and log it in a public transparency log. **This writes to the world.** |
 
 ## Why run it at all
 
-A verdict from this tool is worth something specific: it says *how much* trust was actually earned rather than
-just passing or failing. A lone document gets you integrity and a **claimed** publisher. Bring the publisher's
-genesis and key-log and the name becomes **provably** theirs. Add anchored time and the document is proven to
-have existed by a real moment. The tier is part of the answer, so you can tell an unchecked property from a
-confirmed one — which is the whole difference between a check and a reassurance.
+A verification result tells you which claims the evidence supports. A key-form observation can
+verify offline. A domain name also needs evidence linking the publisher to the signing key.
+An independent time anchor bounds when the signed data existed. Check both the identity and
+time lines alongside the verdict.
 
 ```bash
 npx -y @ust-protocol/cli                 # run it, no install — the command surface
@@ -84,10 +83,10 @@ version typed into a README is a claim that goes stale in silence.
 
 | command | what it does |
 |---|---|
-| `ust verify <file\|->` | verify a transcript (blob / base64 / json). exit 0 = VALID, 1 = not. Auto-resolves the publisher's discovery + witness surfaces and cross-checks witness anchors (Rekor/Bitcoin) → **VALID:HIGH out of the box** when the no-fork evidence confirms |
+| `ust verify <file\|->` | Check a transcript (blob, base64 or JSON). The result carries the tier on success. **exit 0 = VALID, 1 = INVALID, 2 = INDETERMINATE**. Use `--offline` to disable discovery. |
 | `ust sign <data.json> --key <f> --ust-id <ust:…>` | turn YOUR data into a signed transcript. Privacy is declared PER PARTITION in the data, exactly as the wire carries it — `"privacy":"blinded"` or `"encrypted"` beside `kind`. A private partition makes `--disclosures-out` **mandatory**: the nonce is generated here, so a tool that keeps it would leave you holding a commitment you can never open. Add `--aead-keys` for `encrypted` — this tool does not invent a key you cannot rotate (spec §10 leaves key management to you — `§` throughout this file means a section of [`spec/UST-1.0.md`](https://github.com/thelabmd/UST-Protocol/blob/main/spec/UST-1.0.md)). |
 | `ust explain <file\|->` | the LADDER, not the verdict: where the document sits, and for every input the verifier did not receive, **who may supply it** — the publisher (by publishing an artifact this verifier then checks itself) or the consumer only. Makes **no network call**: an absent input is reported absent, never fetched. Grants nothing — the verdict shown is the one `ust verify` returns for the same inputs |
-| `ust verify <doc> --genesis <f> --keylog <f,f…> [--no-fork-confirmed]` | the OFFLINE road: supply the trust chain yourself; `--no-fork-confirmed` is your air-gap assertion → **VALID:HIGH** |
+| `ust verify <doc> --offline --genesis <f> --keylog <f,f…> [--no-fork-confirmed]` | Supply the chain locally. The flag records a consumer assertion. On its own it cannot establish HIGH. |
 | `ust stream <frames…> [--genesis <f>] [--checkpoint <f>]` | a verdict about a RANGE, not one document — chain · forks · **completeness** (a stream property, never a single document's) |
 | `ust canon <file\|->` | print canonical bytes + hash — diff any other-language implementation against this |
 | `ust forkchoice <docs…>` | pick the CANONICAL document among candidates for ONE `ust_id` — canonical means anchor-included, so the choice is decided outside the candidates themselves |
@@ -122,21 +121,31 @@ that the ROOT states.
 ## The tier ladder (what verify can prove)
 
 ```
-LIGHT  — a lone document: signed + intact under the key it carries (self-asserted)
-HIGH   — + name authority: the verifier RESOLVES genesis → key-log (+ no-fork witness)
-TOP    — + anchored time: each document provably EXISTED by a real moment (e.g. bitcoin-ots)
+LIGHT  — a key-form observation checks out under the key it carries
+HIGH   — the evidence binds the name to the key under the verifier's policy
+TOP    — authoritative identity and anchored time for this document
 ```
 
 **Completeness is a separate RANGE verdict** (`ust stream` over frames + a covering checkpoint) — `VALID:TOP` speaks about a document's anchored time, never about a stream being complete.
 
-HIGH is a property of *resolution*, not of the file — and resolution is the DEFAULT: a bare
-`ust verify slot.json` fetches the publisher's `/.well-known/ust-genesis`, `ust-keylog` and `ust-witness`,
-cross-checks the witness anchors against their substrate (Bitcoin via `@ust-protocol/ots-verify`, Rekor via
-`@ust-protocol/rekor-verify` — both auto-detected when installed), and grants HIGH only on POSITIVE no-fork
-evidence. Air-gapped, supply the chain yourself:
+By default `ust verify slot.json` tries to discover the publisher's genesis, key log and witness.
+A verified publisher witness can give `VALID:HIGH` with `corroborated` identity. The publisher's
+own list cannot independently rule out a competing root. A name with insufficient evidence
+can return `INDETERMINATE`, even when the signature checks out.
+
+The CLI detects installed connectors. For a Bitcoin timestamp with an RFC 6962 inclusion path,
+use a CLI build with inclusion support and install `@ust-protocol/ots-verify` and `@ust-protocol/rfc6962-verify`.
+The [published observation recipe](https://github.com/thelabmd/UST-Protocol/blob/main/examples/ust-sample-HIGH-recipe.md)
+documents the versions tested.
+The Rekor connector is `@ust-protocol/rekor-verify`. Check the reported time separately.
+A verified timestamp with corroborated identity still gives HIGH.
+
+For an offline check, supply the publisher's chain and any independent witness evidence
+and trust roots you have. Passing `--no-fork-confirmed` alone does not accept a consumer
+override. The library separates the assertion from the decision to trust it.
 
 ```bash
-ust verify slot.json --genesis ust-genesis --keylog ust-keylog-0 --no-fork-confirmed
+ust verify slot.json --offline --genesis ust-genesis --keylog ust-keylog-0
 ```
 
 ## `ust genesis` — the ceremony road

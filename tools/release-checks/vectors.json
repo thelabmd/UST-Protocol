@@ -368,6 +368,158 @@
       "id": "unknown-source", "rule": "S9",
       "input": { "source": "other", "command": "npm test" },
       "expected": false
+    },
+    {
+      "id": "bare-package",
+      "rule": "S10",
+      "input": {
+        "name": "ust-protocol",
+        "arg": "ust-protocol"
+      },
+      "expected": true
+    },
+    {
+      "id": "scoped-latest",
+      "rule": "S10",
+      "input": {
+        "name": "@ust-protocol/mcp",
+        "arg": "@ust-protocol/mcp@latest"
+      },
+      "expected": true
+    },
+    {
+      "id": "legacy-selector",
+      "rule": "S10",
+      "input": {
+        "name": "ust-protocol",
+        "arg": "ust-protocol@rc"
+      },
+      "expected": false
+    },
+    {
+      "id": "other-package",
+      "rule": "S10",
+      "input": {
+        "name": "@ust-protocol/mcp",
+        "arg": "@ust-protocol/cli@latest"
+      },
+      "expected": false
+    },
+    {
+      "id": "matching-verdict",
+      "rule": "S11",
+      "input": {
+        "status": 0,
+        "output": "VALID:LIGHT",
+        "printed": "VALID:LIGHT",
+        "expected": "VALID:LIGHT"
+      },
+      "expected": true
+    },
+    {
+      "id": "wrong-promise",
+      "rule": "S11",
+      "input": {
+        "status": 0,
+        "output": "INDETERMINATE",
+        "printed": "VALID:LIGHT",
+        "expected": "INDETERMINATE"
+      },
+      "expected": false
+    },
+    {
+      "id": "wrong-output",
+      "rule": "S11",
+      "input": {
+        "status": 0,
+        "output": "INDETERMINATE",
+        "printed": "VALID:LIGHT",
+        "expected": "VALID:LIGHT"
+      },
+      "expected": false
+    },
+    {
+      "id": "shared-mistake",
+      "rule": "S11",
+      "input": {
+        "status": 0,
+        "output": "INDETERMINATE",
+        "printed": "INDETERMINATE",
+        "expected": "VALID:LIGHT"
+      },
+      "expected": false
+    },
+    {
+      "id": "failed-process",
+      "rule": "S11",
+      "input": {
+        "status": 1,
+        "output": "VALID:LIGHT",
+        "printed": "VALID:LIGHT",
+        "expected": "VALID:LIGHT"
+      },
+      "expected": false
+    },
+    {
+      "id": "missing-result",
+      "rule": "S11",
+      "input": {
+        "status": 0,
+        "output": "",
+        "printed": "",
+        "expected": ""
+      },
+      "expected": false
+    },
+    {
+      "id": "matching-panel",
+      "rule": "S12",
+      "input": {
+        "expected": "panel",
+        "indexed": "panel",
+        "working": "panel"
+      },
+      "expected": true
+    },
+    {
+      "id": "missing-panel",
+      "rule": "S12",
+      "input": {
+        "expected": "panel",
+        "indexed": "panel",
+        "working": null
+      },
+      "expected": false
+    },
+    {
+      "id": "untracked-panel",
+      "rule": "S12",
+      "input": {
+        "expected": "panel",
+        "indexed": null,
+        "working": "panel"
+      },
+      "expected": false
+    },
+    {
+      "id": "stale-panel",
+      "rule": "S12",
+      "input": {
+        "expected": "panel",
+        "indexed": "panel",
+        "working": "old"
+      },
+      "expected": false
+    },
+    {
+      "id": "regenerated-panel",
+      "rule": "S12",
+      "input": {
+        "expected": "panel",
+        "indexed": "old",
+        "working": "panel"
+      },
+      "expected": false
     }
   ]
 }

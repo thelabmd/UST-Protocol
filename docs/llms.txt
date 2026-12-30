@@ -35,15 +35,15 @@ the conformance vectors.
   Freshness is not part of `verify`.
 - Verdicts are exactly: `VALID:LIGHT` | `VALID:HIGH` | `VALID:TOP` | `INVALID` | `INDETERMINATE(reason)`.
   A bare `VALID` is never a conforming output — the verdict carries its trust tier.
-- Tier meaning: LIGHT proves the exact bytes + the signing key + the claimed time (identity is self-asserted;
-  the key IS the identity). HIGH adds verified name authority. TOP adds an external anchor (un-backdatable time).
-  LIGHT does NOT prove who the publisher is or where the bytes came from; a `Source:` line in a transport
-  preamble is the sender's unverified claim, outside the signature.
-- HIGH is automatic when the publisher serves the standard surfaces: the reference verifiers (npm, MCP, web,
-  CLI) fetch `/.well-known/ust-genesis` + `ust-keylog` + `ust-witness` from the claimed name, resolve the key
-  chain, and cross-check the witness anchors against their substrate (Sigstore Rekor / Bitcoin). HIGH is
-  granted ONLY on positive no-fork evidence — one anchored active genesis; a rival anchored genesis is
-  INVALID (E-GENESIS); an unreachable witness leaves the document at LIGHT (never a silent upgrade).
+- For observations, a key-form domain_shard can give VALID:LIGHT offline. It authenticates the key and data.
+  The time frame is claimed. A name-form domain_shard without sufficient name evidence gives INDETERMINATE.
+- VALID:HIGH needs a confirmed link between the name and key. Discovery checks the genesis, key log and witness.
+  A verified publisher-served witness supports corroborated identity. An unreachable witness can leave a name
+  INDETERMINATE. A caller's accepted override carries independently_verified: false.
+- VALID:TOP requires both authoritative identity and anchored time. Corroborated identity with anchored time
+  stays at HIGH. Report the identity basis and time result separately. Check stream completeness as a range.
+- Try the offline LIGHT observation and the published HIGH example in the repository README.
+  https://github.com/thelabmd/UST-Protocol#readme
 
 ## Transport format
 
@@ -71,7 +71,7 @@ paste channels that normalize whitespace/unicode). Decode the base64 to JSON, th
 - Every one of the above also has an `@id` on ustprotocol.com — cite the piece,
   not the whole protocol: https://ustprotocol.com/
 - Conformance vectors: https://github.com/thelabmd/UST-Protocol/tree/main/vectors
-- Examples (valid + tampered + recipes): https://github.com/thelabmd/UST-Protocol/tree/main/examples
+- Examples (offline verification, name evidence and recipes): https://github.com/thelabmd/UST-Protocol/tree/main/examples
 - Trademark / naming: https://github.com/thelabmd/UST-Protocol/blob/main/TRADEMARK.md
 
 ## Organization

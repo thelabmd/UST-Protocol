@@ -32,7 +32,7 @@
   <text x="36" y="396" fill="#0550ae" >├── docs/</text>
   <text x="320" y="396" fill="#59636e" font-size="13">web verifier (GitHub Pages) · zero-dependency single-file verifiers</text>
   <text x="36" y="421" fill="#0550ae" >├── examples/ · extension/</text>
-  <text x="320" y="421" fill="#59636e" font-size="13">sample docs (valid + tampered) · “Make it UST” Chrome demo</text>
+  <text x="320" y="421" fill="#59636e" font-size="13">offline LIGHT and name evidence · “Make it UST” Chrome demo</text>
   <text x="36" y="446" fill="#0550ae" >└── tools/</text>
   <text x="320" y="446" fill="#59636e" font-size="13">drift gates: spec == code == vectors == README == these panels</text>
 </g>

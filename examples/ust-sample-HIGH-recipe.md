@@ -1,53 +1,71 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# A name-bound UST (HIGH) — verify the authority yourself
+# What establishes a name at HIGH?
 
-The [LIGHT recipe](./ust-verify-recipe.md) proves the bytes, the key and the time frame. This one goes one tier up:
-it proves the **name** `observatory.example` is bound to the signing key — `VALID:HIGH`. Two files:
-[`ust-sample-HIGH.json`](./ust-sample-HIGH.json) (the observation) and
-[`ust-sample-HIGH-genesis.json`](./ust-sample-HIGH-genesis.json) (the name-binding root).
+A signed observation that claims a domain needs evidence connecting that name to the signing key.
+First try a published example, then use an offline pair to see what the verifier can infer at each step.
 
-## The tier ladder, one step at a time
+## A published observation
+
+Paste the [Noosphere transcript](https://raw.githubusercontent.com/noospheremd/ust-anchors/0e37e0a8f48f51efb9a225b8143d2da941ad8db8/public-proof/transcript.ust.json) into the [web verifier](https://verify.ustprotocol.com/) with the extra fields empty.
+It is an observation at `ust:20260829.120000`. The signed document is fixed at the linked revision.
+The publisher’s discovery records and the services used to check Bitcoin are live inputs.
+
+With the publisher’s genesis, key log and a verified witness showing a single active anchored genesis,
+the result is `VALID:HIGH` with `identity.strength` equal to `corroborated`. This is the publisher’s own list.
+It cannot independently establish that no competing root exists. Without sufficient name evidence the
+result can be `INDETERMINATE`.
+
+The [inclusion path and time proof](https://github.com/noospheremd/ust-anchors/blob/0e37e0a8f48f51efb9a225b8143d2da941ad8db8/public-proof/README.md#L30-L54) connect this observation to Bitcoin block 964576.
+A successful time check gives `time.strength` equal to `anchored`. The example stays at HIGH.
+If the time sources are unavailable it can still reach HIGH with `unproven` time.
+The [CLI instructions](https://github.com/thelabmd/UST-Protocol/tree/main/packages/ust-cli#the-tier-ladder-what-verify-can-prove)
+list the optional connectors. With the same evidence, the published CLI `1.0.0-rc.106`
+left the document time `unproven`. The local `1.0.0-rc.108` build passed the inclusion
+connector through to verification and reported `anchored`. Check the time line in your own result.
+
+## An offline comparison
+
+The [observation](./ust-sample-HIGH.json) and [genesis](./ust-sample-HIGH-genesis.json) use
+`observatory.example`. The last call models a consumer who already checked for a competing root
+outside this verification. Only use that policy when you have a separate basis for the assertion.
+
+Install `ust-protocol` with `npm i ust-protocol`. Run this as an ES module from the repository root.
 
 ```js
-import { verify } from 'ust-protocol';                 // npm i ust-protocol
-import { readFileSync } from 'node:fs';
-const doc     = JSON.parse(readFileSync('ust-sample-HIGH.json', 'utf8'));
-const genesis = JSON.parse(readFileSync('ust-sample-HIGH-genesis.json', 'utf8'));
+import { readFileSync } from 'node:fs'
+import { verify } from 'ust-protocol'
 
-// 1. the LIGHT floor — bytes + key + frame, no authority claimed
-verify(doc, { context: 'data' }).result;               // → 'VALID:LIGHT'
-
-// 2. add the genesis → the name is provably bound to the key (identity: corroborated)
-const bound = verify(doc, { context: 'data', genesis });
-bound.result;                                          // → 'VALID:LIGHT'  (tier not yet raised)
-bound.identity.strength;                               // → 'corroborated' (name ↔ key proven)
-bound.publisher_claimed;                               // → 'observatory.example'
-
-// 3. add no-fork evidence → VALID:HIGH
-//    offline, the caller air-gap-asserts "I checked out-of-band that no rival root exists":
-verify(doc, { context: 'data', genesis,
-              noForkConfirmed: true, acceptConsumerOverride: true }).result;   // → 'VALID:HIGH'
+const read = name => JSON.parse(readFileSync('examples/' + name, 'utf8'))
+const doc = read('ust-sample-HIGH.json')
+const genesis = read('ust-sample-HIGH-genesis.json')
+for (const options of [
+  {},
+  { genesis },
+  { genesis, noForkConfirmed: true },
+  { genesis, noForkConfirmed: true, acceptConsumerOverride: true }
+]) {
+  const { result, identity } = verify(doc, { context: 'data', ...options })
+  console.log(result, identity.strength, identity.independently_verified ?? '-')
+}
 ```
 
-## What each step means
+Expected output
 
-- **LIGHT → corroborated identity.** The genesis is itself a signed UST (`class: "genesis"`) that binds
-  `observatory.example` to `key_id`. With it in hand, the verifier re-derives that the document's key belongs to
-  that name — the name is no longer a *claim*, it is *resolved*. `verify` reports `identity.strength:
-  'corroborated'` even while the tier stays at the LIGHT floor, because HIGH also needs the **no-fork** step.
-- **HIGH needs no-fork.** HIGH says "and no *rival* genesis exists for this name." The honest, automatic way is the
-  **served-surfaces path**: a publisher serves `/.well-known/ust-genesis` + `/.well-known/ust-witness`, and
-  `resolveByDiscovery(doc)` fetches and cross-checks them, reaching `VALID:HIGH` with zero configuration. Offline,
-  step 3 substitutes a **caller air-gap assertion** (`noForkConfirmed` + `acceptConsumerOverride`) — you take
-  responsibility out-of-band. That is honest about its basis: the verdict carries `strength:
-  'consumer-override'` and `independently_verified: false` — it never silently claims *independent* authority.
+```text
+INDETERMINATE self-asserted -
+INDETERMINATE self-asserted -
+INDETERMINATE consumer-override false
+VALID:HIGH consumer-override false
+```
 
-## Honesty
+The genesis supplies a starting point for the key chain. The third call records the consumer’s assertion.
+The fourth accepts that assertion for this verification. Both carry `independently_verified: false`.
 
-`consumer-override` (you vouched) and `authoritative` (an anchored name-map or an independent witness vouched) are
-**different rungs** — only the latter names the definitive `publisher` and can reach TOP. UST never inflates the
-tier: a rung is earned per verification, there is no field a producer can set to claim it. See the
-[verdict ladder](https://github.com/thelabmd/UST-Protocol#what-is-a-real-truth-in-an-agent-world) in the README.
+## What would change the verdict to TOP?
 
-> Verify with the canonical reference — never eyeball. Fetch `ust-protocol` from npm or this repo, not from a
-> sender's message.
+For a valid document the [tier rule](../spec/UST-1.0.md) requires both authoritative identity and anchored time.
+An independent name map or accepted external witness can establish authority. A consumer can also choose to
+trust its own determination. In that case the result still records the override, as the
+[measured TOP example](https://github.com/thelabmd/UST-Protocol/issues/82#issuecomment-5306287456) illustrates. Stream completeness is a separate range question.
+
+[Return to the offline LIGHT example](./ust-verify-recipe.md).

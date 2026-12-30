@@ -5,6 +5,7 @@
 // ust_verify / ust_resolve return over the MCP.)
 import * as P from 'ust-protocol';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
+import { demoResult } from './demo-output.mjs';
 
 function kp(seedHex) {
   const priv = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(seedHex, 'hex')]), format: 'der', type: 'pkcs8' });
@@ -34,38 +35,24 @@ const state = P.buildState({ domain_shard: 'noosphere.md', ust_id: 'ust:20260705
   { kp: { kind: 'captured', value: { index: sw.kp, observed_at: sw.kp_time } }, solar_wind: { kind: 'captured', value: { speed_km_s: sw.wind } } });
 const doc = signOP(state);
 
+console.log('WARNING — DEMO ONLY. The real domain noosphere.md is a label in this simulation.');
+console.log('The demo creates its own training chain and asserts trust locally. It cannot authenticate a production Noosphere signature.');
 console.log('\n  DATA: ' + sw.src + ' — Kp=' + sw.kp + ' · solar wind=' + sw.wind + ' km/s');
 console.log('  DOC : ' + JSON.stringify(doc).length + ' bytes, signed. data + hashes + sig — the agent receives THIS.\n');
 
-// 3 ── LIGHT: what any agent gets from the doc ALONE
+// Verify the same name-form observation first on its own, then with the local training chain.
 const light = P.verify(doc, { context: 'data' });
-console.log('  ── ust_verify (LIGHT — the doc alone) ──');
-console.log('     result        ' + light.result);
-console.log('     publisher      ' + light.publisher + '   (CLAIMED)');
-console.log('     identity       ' + light.identity.strength + '   ← doc alone does NOT prove the key is really noosphere.md');
-console.log('     time           ' + light.time.strength);
-console.log('     content_hash   ' + light.content_hash.slice(0, 34) + '…');
+console.log(demoResult('Document alone', light));
 
 // 4 ── HIGH: supply noosphere.md's genesis + key-log → name authority
 const genesis = signROOT(P.buildGenesis({ domain_shard: 'noosphere.md', ust_id: 'ust:20260101.00', key_id: ROOT.key_id }, t, ROOT.pubB64));
 const add = signROOT(P.buildKeyLogEntry({ domain_shard: 'noosphere.md', ust_id: 'ust:20260101.0001', key_id: ROOT.key_id }, t, { op: 'add', pub: OP.pubB64, new_key_id: OP.key_id }, P.contentHash(genesis)));
 const high = P.verify(doc, { genesis, keylog: [add], noForkConfirmed: true, context: 'data' });
-console.log('\n  ── ust_verify (HIGH — with noosphere.md genesis + key-log + no-fork) ──');
-console.log('     identity       ' + high.identity.strength + '/' + high.identity.status + '   ← key now PROVABLY bound to noosphere.md');
+console.log(demoResult('Local chain and caller assertion', high));
 
-// 5 ── tamper one real value → INVALID (integrity)
+// Keep the original signature and change the observation.
 const tampered = JSON.parse(JSON.stringify(doc)); tampered.state.data.kp.value.index = '9';   // fake a severe storm
-console.log('\n  ── tamper: flip Kp ' + sw.kp + ' → 9 (fake a storm), re-verify ──');
-console.log('     result        ' + P.verify(tampered, { context: 'data' }).result + '   ← one byte changed, caught');
+console.log(demoResult('Changed reading', P.verify(tampered, { context: 'data' })));
 
-// 6 ── the honest payoff
-console.log('\n  ════ WHAT THE AGENT LEARNS (verified) ════');
-console.log('     ✓ WHO    key provably bound to noosphere.md  (HIGH, via genesis+key-log)');
-console.log('     ✓ INTACT not one byte changed since signing  (tamper → INVALID, shown)');
-console.log('     ✓ WHERE-FROM-INDEPENDENT  travels with the data — cache/mirror/another agent, still verifies');
-console.log('     ~ WHEN   only the CLAIMED generated_at so far; a TOP anchor would make time provable');
-console.log('\n  ════ WHAT IT STILL DOESN\'T KNOW (by design — fixation, not truth) ════');
-console.log('     ✗ whether Kp=' + sw.kp + ' is CORRECT — noosphere could sign a wrong reading;');
-console.log('       UST proves they COMMITTED to it unchanged, NOT that the number is true.');
-console.log('     → so the agent knows WHOM to hold accountable + that nothing was tampered — a real,');
-console.log('       bounded guarantee, not an oracle of truth.\n');
+console.log('A name needs evidence. A caller assertion alone cannot establish HIGH.');
+console.log('For a production check, verify the original transcript with the publisher records and independently chosen trust policy.');

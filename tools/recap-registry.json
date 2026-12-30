@@ -924,6 +924,10 @@
     {
       "round": 288,
       "no_recap": "Round 288 implements the checkout and npm review paths in #190. A closing report and signed diary entry follow separately when the work is accepted."
+    },
+    {
+      "round": 289,
+      "no_recap": "Round 289 implements the reader paths and documentation checks in #191. The issue stays open for the measured report and a dedicated signed diary entry at closure."
     }
   ]
 }

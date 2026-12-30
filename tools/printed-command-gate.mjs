@@ -219,6 +219,23 @@ import { fileURLToPath as toPath } from 'node:url';
 const ROOT = toPath(new URL('../', import.meta.url));
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+// #191. A successful process can still contradict its promised output. Each printed
+// line in a runnable example has an inline expectation, including the key count.
+// The shortened hash in the first example varies with its locally generated key.
+function outputMatches(code, output) {
+  const calls = code.split('\n').filter((line) => /^\s*console\.log\(/.test(line));
+  const lines = output.trimEnd().split(/\r?\n/);
+  if (!calls.length) return !output.trim();
+  return lines.length === calls.length && calls.every((call, i) => {
+    const expected = call.match(/\/\/ → (.+)$/)?.[1];
+    return expected !== undefined && expected === lines[i].replace(/\bsha256:[a-f0-9]{13}…$/, 'sha256:…');
+  });
+}
+const sample = 'console.log(result) // → VALID:LIGHT';
+check(outputMatches(sample, 'VALID:LIGHT\n'), 'matching example output rejected');
+check(!outputMatches(sample, 'INDETERMINATE\n'), 'wrong verdict accepted from a successful example');
+check(!outputMatches(sample, 'VALID:LIGHT\nINVALID\n'), 'an extra result went unnoticed');
+check(!outputMatches('console.log(result)', 'VALID:LIGHT\n'), 'missing expectation accepted');
 let runnable = 0;
 for (const f of PKG_READMES) {
   const text = readFileSync(new URL('../' + f, import.meta.url), 'utf8');
@@ -229,10 +246,13 @@ for (const f of PKG_READMES) {
     const dir = mkdtempSync(ROOT + '.ex-');
     try {
       writeFileSync(dir + '/example.mjs', b[1]);
-      runFile(process.execPath, [dir + '/example.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
-      pass++;
-    } catch (e) {
-      check(false, `${f}: an example marked \`runnable:\` does NOT run — ${String(e.stderr || e.message).split('\n').find((l) => /Error/.test(l))?.trim().slice(0, 90) ?? 'no output'}. A page that says "copy this and it works" has to be true, or it is worse than no example.`);
+      const output = runFile(process.execPath, [dir + '/example.mjs'], {
+        cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000,
+        env: {},
+      });
+      check(outputMatches(b[1], output), `${f}: runnable example ${runnable} disagrees with its printed output. Check each // → line.`);
+    } catch {
+      check(false, `${f}: runnable example ${runnable} failed to execute.`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 }
