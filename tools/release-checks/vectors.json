@@ -341,6 +341,36 @@
       "expected": "reject"
     },
     {
+      "id": "read-before-send", "rule": "S8",
+      "input": {"args": ["--read", "packages/a"], "order": ["packages/a"]},
+      "expected": "read"
+    },
+    {
+      "id": "record-observations", "rule": "S8",
+      "input": {"args": ["--evidence"], "order": ["packages/a"]},
+      "expected": "evidence"
+    },
+    {
+      "id": "unseen-workspace", "rule": "S8",
+      "input": {"args": ["--unseen", "packages/a"], "order": ["packages/a"]},
+      "expected": "unseen"
+    },
+    {
+      "id": "interrupted-read", "rule": "S8",
+      "input": {"args": ["--failed-read"], "order": ["packages/a"]},
+      "expected": "failed-read"
+    },
+    {
+      "id": "unknown-read-workspace", "rule": "S8",
+      "input": {"args": ["--read", "packages/b"], "order": ["packages/a"]},
+      "expected": "reject"
+    },
+    {
+      "id": "conflicting-observations", "rule": "S8",
+      "input": {"args": ["--evidence", "--dry-run"], "order": ["packages/a"]},
+      "expected": "reject"
+    },
+    {
       "id": "review-checkout", "rule": "S9",
       "input": {
         "source": "checkout",
@@ -710,6 +740,352 @@
       "id": "unknown-conclusion", "rule": "S17",
       "input": {"order": ["packages/a", "packages/b"], "steps": [{"name": "Submit packages/a", "status": "completed", "conclusion": "success"}, {"name": "Submit packages/b", "status": "completed", "conclusion": null, "started_at": "2026-12-30T00:00:00Z"}]},
       "expected": null
+    },
+    {
+      "id": "two-absences", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": ["fresh", "fresh", "seen"]
+    },
+    {
+      "id": "outside-delivery", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "pending"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": null
+    },
+    {
+      "id": "seen-at-delivery", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "current", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": ["fresh", "seen", "seen"]
+    },
+    {
+      "id": "seen-at-comparison", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "current", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": ["fresh", "seen", "seen"]
+    },
+    {
+      "id": "lagging-at-comparison", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "lagging", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": ["fresh", "seen", "seen"]
+    },
+    {
+      "id": "prior-check-no-send", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": ["light@3.0.0"],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": ["fresh", "seen", "seen"]
+    },
+    {
+      "id": "earlier-attempt", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": ["core@2.0.0"],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": ["attempted", "fresh", "seen"]
+    },
+    {
+      "id": "changed-version", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": ["light@2.0.0"],
+        "attempted": ["core@1.0.0"],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": ["fresh", "fresh", "seen"]
+    },
+    {
+      "id": "incomplete-comparison", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": null
+    },
+    {
+      "id": "duplicate-coordinate", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0", "light@3.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": null
+    },
+    {
+      "id": "deferred-no-send", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "deferred", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"], "review": "after audit approval"},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "deferred", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"], "review": "after audit approval"}
+      },
+      "expected": ["seen", "seen", "seen"]
+    },
+    {
+      "id": "closed-before-send", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "CLOSED"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": null
+    },
+    {
+      "id": "deferred-replaced", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "deferred", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"], "review": "after audit approval"}
+      },
+      "expected": null
+    },
+    {
+      "id": "mirror-incomplete", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": null
+      },
+      "expected": null
+    },
+    {
+      "id": "different-issue", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "190", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": null
+    },
+    {
+      "id": "earlier-newer-tag", "rule": "S18",
+      "input": {
+        "inventory": ["core@2.0.0", "light@3.0.0", "ots@1.0.0"],
+        "record": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]},
+        "tracker": {"repo": "thelabmd/UST-Protocol", "issues": {"189": {"state": "OPEN"}}},
+        "delivery": {"core@2.0.0": "pending", "light@3.0.0": "conflict", "ots@1.0.0": "current"},
+        "comparison": {"core@2.0.0": "pending", "light@3.0.0": "pending", "ots@1.0.0": "current"},
+        "seen": [],
+        "attempted": [],
+        "admitted": {"status": "pending", "issue": "189", "comment": null, "targets": ["core@2.0.0", "light@3.0.0"]}
+      },
+      "expected": null
+    },
+    {
+      "id": "pending-before-stop", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "skipped", "submit": "skipped", "failedRead": "skipped"},
+      "expected": "unseen"
+    },
+    {
+      "id": "observed-before-stop", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "skipped", "read": "skipped", "submit": "skipped", "failedRead": "skipped"},
+      "expected": "seen"
+    },
+    {
+      "id": "unrecorded-preflight", "rule": "S19",
+      "input": {"history": "success", "plan": "cancelled", "evidence": "skipped", "unseen": "skipped", "read": "skipped", "submit": "skipped", "failedRead": "skipped"},
+      "expected": "seen"
+    },
+    {
+      "id": "read-failed-safely", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "failure", "submit": "skipped", "failedRead": "success"},
+      "expected": "unseen"
+    },
+    {
+      "id": "read-failure-unconfirmed", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "failure", "submit": "skipped", "failedRead": "skipped"},
+      "expected": "seen"
+    },
+    {
+      "id": "checked-before-cancellation", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "success", "submit": "skipped", "failedRead": "skipped"},
+      "expected": "seen"
+    },
+    {
+      "id": "read-cancelled", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "cancelled", "submit": "skipped", "failedRead": "skipped"},
+      "expected": "seen"
+    },
+    {
+      "id": "reply-lost", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "success", "submit": "failure", "failedRead": "skipped"},
+      "expected": "attempted"
+    },
+    {
+      "id": "confirmed-submission", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "success", "submit": "success", "failedRead": "skipped"},
+      "expected": "attempted"
+    },
+    {
+      "id": "send-without-check", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "skipped", "submit": "failure", "failedRead": "skipped"},
+      "expected": null
+    },
+    {
+      "id": "no-live-preflight", "rule": "S19",
+      "input": {"history": "skipped", "plan": "skipped", "evidence": "skipped", "unseen": "skipped", "read": "skipped", "submit": "skipped", "failedRead": "skipped"},
+      "expected": "unseen"
+    },
+    {
+      "id": "unrecognised-state", "rule": "S19",
+      "input": {"history": "success", "plan": "success", "evidence": "success", "unseen": "success", "read": "skipped", "submit": "invalid", "failedRead": "skipped"},
+      "expected": null
+    },
+    {
+      "id": "checked-archive", "rule": "S20",
+      "input": {"archive": "reviewed", "stored": "reviewed", "files": {"package.json": "manifest", "index.mjs": "entry"}, "checkout": {"package.json": "manifest", "index.mjs": "entry"}},
+      "expected": true
+    },
+    {
+      "id": "other-tarball", "rule": "S20",
+      "input": {"archive": "reviewed", "stored": "changed", "files": {"package.json": "manifest", "index.mjs": "entry"}, "checkout": {"package.json": "manifest", "index.mjs": "entry"}},
+      "expected": false
+    },
+    {
+      "id": "changed-entry", "rule": "S20",
+      "input": {"archive": "reviewed", "stored": "reviewed", "files": {"package.json": "manifest", "index.mjs": "entry"}, "checkout": {"package.json": "manifest", "index.mjs": "different"}},
+      "expected": false
+    },
+    {
+      "id": "missing-entry", "rule": "S20",
+      "input": {"archive": "reviewed", "stored": "reviewed", "files": {"package.json": "manifest", "index.mjs": "entry"}, "checkout": {"package.json": "manifest"}},
+      "expected": false
+    },
+    {
+      "id": "no-manifest", "rule": "S20",
+      "input": {"archive": "reviewed", "stored": "reviewed", "files": {}, "checkout": {"package.json": "manifest", "index.mjs": "entry"}},
+      "expected": false
+    },
+    {
+      "id": "outside-tarball", "rule": "S20",
+      "input": {"archive": "reviewed", "stored": "reviewed", "files": {"package.json": "manifest", "index.mjs": "entry"}, "checkout": {"package.json": "manifest", "index.mjs": "entry", "new.txt": "unselected"}},
+      "expected": true
+    },
+    {
+      "id": "exact-unavailable", "rule": "S21",
+      "input": {"trace": ["unavailable"]}, "expected": "unavailable"
+    },
+    {
+      "id": "catalogue-unavailable", "rule": "S21",
+      "input": {"trace": ["missing", "unavailable"]}, "expected": "unavailable"
+    },
+    {
+      "id": "exact-before-outage", "rule": "S21",
+      "input": {"trace": ["reply", "unavailable"]}, "expected": "conflict"
+    },
+    {
+      "id": "tag-without-entry", "rule": "S21",
+      "input": {"trace": ["missing", "reply"]}, "expected": "conflict"
+    },
+    {
+      "id": "rejected-exact", "rule": "S21",
+      "input": {"trace": ["reply"]}, "expected": "conflict"
+    },
+    {
+      "id": "unreported-read", "rule": "S21",
+      "input": {"trace": []}, "expected": "conflict"
+    },
+    {
+      "id": "unfinished-read", "rule": "S21",
+      "input": {"trace": ["missing"]}, "expected": "conflict"
+    },
+    {
+      "id": "unexpected-third-answer", "rule": "S21",
+      "input": {"trace": ["missing", "unavailable", "reply"]}, "expected": "conflict"
     }
   ],
   "verdictCases": [

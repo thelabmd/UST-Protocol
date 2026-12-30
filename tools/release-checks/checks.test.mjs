@@ -12,7 +12,8 @@ import { readerIntroduction, observationCases, tableCases, descriptionCases, car
 import { listTools } from '../../packages/ust-mcp/index.mjs';
 import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
   siblingRangeDrift, publishAction, reviewCommand, readerSelector, exampleResult, submittedArtwork,
-  verdictCoverage, guideAtEntry, commonEvidence, submissionAction, submissionSteps } from './policy.mjs';
+  verdictCoverage, guideAtEntry, commonEvidence, submissionAction, submissionSteps,
+  releaseScope, retainedEvidence, payloadMatches, failedObservation } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const { vectors, verdictCases } = JSON.parse(read('vectors.json'));
@@ -21,7 +22,8 @@ const rules = {
   S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift, S8: publishAction, S9: reviewCommand,
   S10: readerSelector, S11: exampleResult, S12: submittedArtwork,
   S13: verdictCoverage, S14: guideAtEntry, S15: commonEvidence,
-  S16: submissionAction, S17: submissionSteps,
+  S16: submissionAction, S17: submissionSteps, S18: releaseScope, S19: retainedEvidence, S20: payloadMatches,
+  S21: failedObservation,
 };
 
 for (const { id, rule, input, expected } of vectors) {
@@ -123,7 +125,7 @@ function fixture(t) {
   mkdirSync(bin);
   mkdirSync(join(root, 'tools/release-checks'), { recursive: true });
   for (const file of ['npm-drift-check.mjs', 'version-truth-gate.mjs', 'run-ci-locally.mjs', 'lockfile-record-gate.mjs', 'pending-binding-gate.mjs',
-    'release-checks/policy.mjs', 'release-checks/registry.mjs']) {
+    'release-checks/policy.mjs', 'release-checks/registry.mjs', 'release-checks/observations.mjs']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(root, 'tools', file));
   }
   writeFileSync(join(bin, 'npm'), npmFixture, { mode: 0o700 });

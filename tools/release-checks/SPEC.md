@@ -84,9 +84,10 @@ and orphan checks independent. This check never rewrites the lock or selects thi
 ## S8. Publication and retries
 
 The release job supplies `--job`, its temporary directory and the run identity (ID, number,
-attempt, revision). With that prefix, `--history` collects previous attempts. Omit further arguments to prepare
-the ordered plan. `--submit <directory>` handles one workspace and
-`--verify` checks the complete result. Without that prefix the only permitted operation is
+attempt, revision). With that prefix, `--history` collects previous attempts. Omit
+further arguments to prepare the ordered plan. `--evidence` and `--unseen <directory>`
+record observations. `--read <directory>` and `--submit <directory>` separate the last read
+from a possible write. `--failed-read` checks a suspension. `--verify` checks the complete result. Without that prefix the only permitted operation is
 `--dry-run`. It packs and checks all workspaces locally with npm lifecycle scripts disabled.
 Reject obsolete, unknown, repeated and conflicting arguments before starting any command.
 
@@ -94,9 +95,9 @@ Before writing, observe the full line using S1. Skip only an exact version alrea
 Refuse to move a newer tag backwards. An existing version whose tag lags blocks further writes
 with status 75. Report incomplete or inconsistent observations as errors. Never edit tags.
 
-Publish missing versions in dependency order with an explicit `--tag latest`. Read each new
+Publish admitted missing versions in dependency order with an explicit `--tag latest`. Read each new
 version and its maintained tag back before proceeding. Allow bounded propagation time, without
-repeating a write. Recheck the entire line at the end, including skipped packages. S16 and S17
+repeating a write. Recheck the entire line at the end, including skipped packages. S16 through S19
 govern a restart. The delivery report still requires S6.
 
 ## S9. Review instructions and measurements
@@ -188,7 +189,7 @@ the corresponding S13 cases. Do not treat either statement as a live observation
 ## S16. Absence after an attempt
 
 Apply S8 to the full line before any write. For each coordinate, apply the M16 table to the
-registry decision and the submission history. Record whether each target still needs a write.
+registry decision and the S18 evidence. Record whether each target still needs a write.
 A new observation may remove a planned write, never add one. Recheck the target immediately
 before its step. Reject missing, repeated and out-of-order steps before publication.
 
@@ -205,7 +206,7 @@ after any applicable wait. Invalid observations always exit 1. S4 remains restri
 two checks. No reason for resuming overrides these rules.
 
 Before any submission step, run the S8 local archive check for **all** pending targets and
-compare every visible target with the checkout. A failure here leaves all submission steps
+compare every visible workspace version with the checkout. A failure here leaves all submission steps
 unstarted. When a pending target becomes visible, perform S1 on that archive before confirming
 its step. The earlier CI check may have seen only an absence. An unreadable or different file
 blocks the next package.
@@ -230,6 +231,102 @@ Use a separate `Submit packages/…` step for every directory in the publisher's
 skipped step. Resolve name and version from the prior Git revision. A different version of the
 same package is a different coordinate. Bind the local plan to one run and revision and consume
 each step at most once. A dry run neither reads this history nor creates a submission plan.
+S19 also retains positive observations before a skipped step.
+
+## S18. Who can establish freshness?
+
+Run history collection before the live CI mirror. Scope observation capture to the
+two real registry checks in that mirror. Each check must record one result per
+workspace at the observed coordinate. Bind the evidence to this job, revision,
+ordered inventory and check. Preserve positive observations even if a later archive
+check or another gate fails. Standalone CI and dry runs require no release journal.
+
+Reconstruct the S5 decision from the checkout. Compare the inventory with the root
+workspaces and confirm S6 with the delivery observations and the tracker snapshot.
+Reject missing, repeated, foreign, unreadable or incomplete input. A resumable
+difference under S4 still requires both sets of observations. A deferred decision
+cannot authorize a send. A verified line can only be checked.
+
+Record the S5 result accepted by the delivery gate before it exits. Require the mirror's
+own successful completion, including the S4 decision, before planning. Compare the checked
+record with the current one when establishing the plan and again before a possible send.
+A changed status, issue, target set, report link or review condition invalidates admission,
+even if the manifests and registry answers still match.
+
+For each coordinate apply M18 before the publisher reads npm again. Only a pending
+target with S8-eligible absence at **both** checks and no earlier exclusion can enter S16 as
+`fresh`. A possible submission gives `attempted`. Prior visibility or an
+ineligible coordinate gives `seen` for the purpose of the M16 table. A newer
+`latest` at either check is a hard failure, even for an absent version. Compare
+visible archives and check every pending local archive before the first send.
+Recheck each coordinate in order. A positive read can remove a planned send.
+No later absence, successful check or change of checkout can restore it.
+
+## S19. What survives a stopped runner?
+
+Keep the following steps in the serialized [workflow](../../.github/workflows/release.yml).
+Use the S17 job records, including skipped steps. Require one complete ordered
+sequence for each earlier attempt. Reject unfamiliar layouts and incomplete evidence.
+Resolve each retained directory at the corresponding Git revision. A failed or skipped
+history collection must precede all live observations and writes.
+
+1. After the mirror and planning, record which coordinates remained unseen across
+   both checks and the plan. Run this recording path even after an ordinary failure.
+   A successful `Unseen packages/…` step is the positive witness for that coordinate.
+   It checks the local record before making the witness usable. A skipped or interrupted
+   witness after live preflight began excludes that version on a later runner.
+   These witnesses carry observations only. They cannot authorize a send by themselves.
+2. Run `Read packages/…` immediately before each possible submission. Require the
+   plan and the previous confirmation. Confirm an already available version here,
+   including the archive comparison if it first appeared after planning. Only a
+   still-eligible absence can request the separate `Submit packages/…` step. Consume
+   the local permission exclusively before invoking npm. A possible submission is
+   protected by S17 regardless of its outcome.
+3. For a failed final lookup, stop the job. Apply [S21](#s21-what-survives-a-failed-lookup).
+   A separate successful `Confirm failed read` must attest the failed lookup before the send boundary.
+   Only that combination with a skipped submission allows the next runner to try
+   fresh checks. An interrupted or completed read without that evidence can have
+   seen the version. Retain the exclusion even if the submission step was skipped.
+4. Require the final confirmation of every workspace. Recheck S8 across the entire
+   line. Never replay a send to reconstruct lost evidence.
+
+A missing witness can cost availability. Reconcile such a case against the registry
+and retained run history before reviewing a new boundary. Neither a local runner file
+nor a free-text dispatch input can supply the missing evidence.
+
+## S20. Which bytes can be sent?
+
+During S16 preflight keep the exact local tarball for each planned send in the isolated
+job directory. Record its SHA-512 digest and that of every regular file extracted from it,
+including `package.json`. Check the package coordinate, entry point and the corresponding
+files in the checkout. Use the same relative file rules as the S1 comparison.
+
+Before requesting the submission and again at the boundary, require the stored file
+and the checkout to match the record. Reject a missing, replaced or unreadable file before
+invoking npm. Pass the checked [local tarball](https://docs.npmjs.com/cli/v11/using-npm/package-spec/)
+to [npm publish](https://docs.npmjs.com/cli/v11/commands/npm-publish/) with `--ignore-scripts`,
+`--workspaces=false` and `--tag latest`. No second packaging of the working directory is
+permitted. Keep the S1 archive comparison on read-back. The S17 rule still protects
+a submission step that stopped before npm. A dry run retains no candidate.
+
+## S21. What survives a failed lookup?
+
+Record one outcome per attempted npm lookup, in order, before interpreting the exact
+version, version list or tags. Keep only the outcome. Never retain response bodies.
+
+* `missing` requires a completed unsuccessful command with an isolated structured
+  `E404` error.
+* `unavailable` requires an unsuccessful lookup with no output or an isolated error
+  other than `E404`. An interrupted command with output may have supplied data.
+* `reply` covers every successful command and any other output, including incomplete
+  or contradictory data.
+
+Apply this rule only when S1 fails. The entire release must stop. Only `unavailable`
+alone or `missing` followed by `unavailable` can preserve the S19 witness. For every
+other failure, withhold that witness even when no version appeared in the list.
+The same rule applies in both gates, during planning and at the final read. A later
+dispatch still requires the complete S18 checks. Successful observations continue
+through S8.
 
 ## Evidence
 
@@ -242,7 +339,7 @@ each step at most once. A dry run neither reads this history nor creates a submi
 | [M5](MODEL.md#m5-one-decision-per-line) | S5 | `deliveryRecord` | `lockfile-only`, `deferred-date`, `missing-review`, `wrong-issue` |
 | [M6](MODEL.md#m6-delivery-evidence) | S6 | `deliveryState` | `dry-run`, `deferred-event`, `partial-release`, `stale-latest`, `unread-tracker`, `awaiting-evidence`, `missing-install`, `verified-delivery` |
 | [M7](MODEL.md#m7-workspace-dependency-records) | S7 | `siblingRangeDrift` | `matching-ranges`, `stale-range`, `missing-range`, `extra-range`, `moved-range` |
-| [M8](MODEL.md#m8-publication-and-retries) | S8 | `publishAction` | `read-history`, `submit-one`, `wrong-workspace`, `final-observation`, `ordinary-run`, `pack-only`, `obsolete-promotion`, `conflicting-flags`, `first-publish`, `pending-publish`, `already-current`, `retry-lag`, `newer-tag`, `unknown-publish` |
+| [M8](MODEL.md#m8-publication-and-retries) | S8 | `publishAction` | `read-history`, `submit-one`, `wrong-workspace`, `final-observation`, `ordinary-run`, `pack-only`, `obsolete-promotion`, `conflicting-flags`, `first-publish`, `pending-publish`, `already-current`, `retry-lag`, `newer-tag`, `unknown-publish`, `read-before-send`, `record-observations`, `unseen-workspace`, `interrupted-read`, `unknown-read-workspace`, `conflicting-observations` |
 | [M9](MODEL.md#m9-review-instructions-and-measurements) | S9 | `reviewCommand` | `review-checkout`, `review-tests`, `review-archives`, `retired-channel`, `local-server`, `different-artifact`, `unknown-source` |
 | [M10](MODEL.md#m10-reader-package-selection) | S10 | `readerSelector` | `bare-package`, `scoped-latest`, `legacy-selector`, `other-package` |
 | [M11](MODEL.md#m11-reproducing-a-printed-result) | S11 | `exampleResult` | `matching-verdict`, `wrong-promise`, `wrong-output`, `shared-mistake`, `failed-process`, `missing-result` |
@@ -252,6 +349,10 @@ each step at most once. A dry run neither reads this history nor creates a submi
 | [M15](MODEL.md#m15-a-guarantee-and-an-example) | S15 | `commonEvidence` | `signature-only`, `name-guarantee`, `top-guarantees`, `one-observation`, `authority-without-time`, `no-guarantee` |
 | [M16](MODEL.md#m16-absence-after-an-attempt) | S16 | `submissionAction` | `fresh-absence`, `lost-reply`, `accepted-invisible`, `visibility-regression`, `visible-on-restart`, `tag-behind`, `unreadable-after-write`, `missing-history` |
 | [M17](MODEL.md#m17-evidence-on-a-new-runner) | S17 | `submissionSteps` | `only-first-ran`, `stopped-step`, `missing-step`, `wrong-step-order`, `unknown-conclusion` |
+| [M18](MODEL.md#m18-who-can-establish-freshness) | S18 | `releaseScope` | `two-absences`, `outside-delivery`, `seen-at-delivery`, `seen-at-comparison`, `lagging-at-comparison`, `prior-check-no-send`, `earlier-attempt`, `changed-version`, `incomplete-comparison`, `duplicate-coordinate`, `deferred-no-send`, `closed-before-send`, `deferred-replaced`, `mirror-incomplete`, `different-issue`, `earlier-newer-tag` |
+| [M19](MODEL.md#m19-what-survives-a-stopped-runner) | S19 | `retainedEvidence` | `pending-before-stop`, `observed-before-stop`, `unrecorded-preflight`, `read-failed-safely`, `read-failure-unconfirmed`, `checked-before-cancellation`, `read-cancelled`, `reply-lost`, `confirmed-submission`, `send-without-check`, `no-live-preflight`, `unrecognised-state` |
+| [M20](MODEL.md#m20-which-bytes-can-be-sent) | S20 | `payloadMatches` | `checked-archive`, `other-tarball`, `changed-entry`, `missing-entry`, `no-manifest`, `outside-tarball` |
+| [M21](MODEL.md#m21-what-survives-a-failed-lookup) | S21 | `failedObservation` | `exact-unavailable`, `catalogue-unavailable`, `exact-before-outage`, `tag-without-entry`, `rejected-exact`, `unreported-read`, `unfinished-read`, `unexpected-third-answer` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

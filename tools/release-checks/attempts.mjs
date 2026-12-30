@@ -3,9 +3,12 @@
 // A local file only sequences steps inside one job. It is never the source of
 // history for the next job.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute, join } from 'node:path';
-import { submissionSteps } from './policy.mjs';
+import { payloadMatches, releaseScope, retainedEvidence, submissionSteps } from './policy.mjs';
+import { contentId, packageFiles } from './registry.mjs';
+import { journal } from './observations.mjs';
 
 const repository = 'thelabmd/UST-Protocol';
 // Last reconciled release, including a failed final read-back, #189.
@@ -40,6 +43,40 @@ async function pages(endpoint, field) {
   }
 }
 
+// Bind the public step conclusions to their positions before projecting a
+// single workspace. Extra setup and cleanup steps provide no evidence.
+export function priorEvidence(order, steps) {
+  const names = ['Check earlier submission steps', 'Inspect the release line', 'Record release observations',
+    ...order.map(dir => 'Unseen ' + dir),
+    ...order.flatMap(dir => ['Read ' + dir, 'Submit ' + dir]),
+    'Confirm every workspace version on latest', 'Confirm failed read'];
+  const records = steps.filter(s => names.includes(s.name) || /^(Unseen|Read|Submit) /.test(s.name));
+  requireEvidence(records.length === names.length && records.every((s, i) =>
+    s.name === names[i] && s.status === 'completed' &&
+    ['success', 'failure', 'timed_out', 'cancelled', 'skipped'].includes(s.conclusion)));
+  const at = name => records.find(s => s.name === name).conclusion;
+  const sends = submissionSteps({ order, steps: records.filter(s => s.name.startsWith('Submit ')) });
+  requireEvidence(sends !== null);
+  const [history, plan, evidence] = names.slice(0, 3).map(at);
+  const failedRead = at('Confirm failed read');
+  if (failedRead !== 'skipped') {
+    requireEvidence(order.filter(dir => at('Read ' + dir) === 'failure').length === 1);
+  }
+  let stopped = plan !== 'success' || evidence !== 'success';
+  const retained = [];
+  for (const dir of order) {
+    const read = at('Read ' + dir), submit = at('Submit ' + dir);
+    if (stopped) requireEvidence(read === 'skipped' && submit === 'skipped');
+    const kind = retainedEvidence({ history, plan, evidence,
+      unseen: at('Unseen ' + dir), read, submit, failedRead });
+    requireEvidence(kind !== null && (kind === 'attempted') === sends.includes(dir));
+    if (kind !== 'unseen') retained.push({ dir, kind });
+    if (read !== 'success' || !['success', 'skipped'].includes(submit)) stopped = true;
+  }
+  if (stopped) requireEvidence(at('Confirm every workspace version on latest') === 'skipped');
+  return retained;
+}
+
 async function previousSteps(order, current) {
   const runs = await pages('workflows/release.yml/runs?per_page=100', 'workflow_runs');
   const byNumber = new Map();
@@ -67,10 +104,7 @@ async function previousSteps(order, current) {
         job.status === 'completed' && positive(job.run_attempt) && job.run_attempt <= run.run_attempt &&
         !attempts.has(job.run_attempt) && Array.isArray(job.steps));
       attempts.add(job.run_attempt);
-      const steps = job.steps.filter((step) => step.name.startsWith('Submit '));
-      const dirs = submissionSteps({ order, steps });
-      requireEvidence(dirs !== null);
-      for (const dir of dirs) prior.push({ sha: run.head_sha, dir });
+      for (const item of priorEvidence(order, job.steps)) prior.push({ sha: run.head_sha, ...item });
     }
     requireEvidence(attempts.size === run.run_attempt);
   }
@@ -92,42 +126,108 @@ function coordinate({ sha, dir }, order) {
 // directory. Do not copy the runner environment into the release journal.
 export function releaseJob(order, line, directory, identity) {
   requireEvidence(typeof directory === 'string' && isAbsolute(directory));
-  const root = join(directory, 'ust-publication');
   const current = identity;
   requireEvidence(positive(current?.id) && positive(current?.number) &&
     current.number > boundary.number && revision(current.sha) && current.attempt === 1);
   const binding = JSON.stringify([current, order, line.map((p) => [p.name, p.version])]);
-  const save = (name, value) => writeFileSync(join(root, name), JSON.stringify({ binding, value }),
-    { flag: 'wx', mode: 0o600 });
-  const read = (name) => {
-    const saved = JSON.parse(readFileSync(join(root, name), 'utf8'));
-    requireEvidence(saved.binding === binding);
-    return saved.value;
+  const log = journal(directory, binding);
+  const { root, save, read, has } = log;
+  const archivePath = i => join(root, 'candidate-' + i + '.tgz');
+  function candidate(i) {
+    const file = archivePath(i);
+    const { archive, files } = read('payload-' + i);
+    requireEvidence(lstatSync(file).isFile());
+    const stored = contentId(readFileSync(file));
+    const checkout = packageFiles(line[i].cwd, Object.keys(files));
+    if (!payloadMatches({ archive, stored, files, checkout })) throw new Error('Changed release archive or checkout');
+    return file;
+  }
+  const planAt = index => {
+    const plan = read('plan');
+    requireEvidence(Array.isArray(plan) && plan.length === order.length &&
+      plan.every(v => v === 'skip' || v === 'publish') && order[index]);
+    if (index > 0) requireEvidence(read('confirmed-' + (index - 1)) === true);
+    return plan[index];
   };
   return {
     async collect() {
       const checkout = execFileSync('git', ['rev-parse', 'HEAD'],
         { encoding: 'utf8', stdio: 'pipe', timeout: 15_000 }).trim();
       requireEvidence(checkout === current.sha);
+      // Resolve old coordinates before even the first registry query. A
+      // missing manifest means we do not know which versions to protect.
       const prior = await previousSteps(order, current);
+      const seen = new Set(), attempted = new Set();
+      for (const item of prior) {
+        (item.kind === 'attempted' ? attempted : seen).add(coordinate(item, order));
+      }
       mkdirSync(root, { mode: 0o700 });
-      save('history', prior);
+      save('history', { seen: [...seen], attempted: [...attempted] });
     },
-    history() {
-      const prior = read('history');
-      requireEvidence(Array.isArray(prior));
-      return new Set(prior.map((item) => coordinate(item, order)));
+    scope(record, tracker) {
+      const { seen, attempted } = read('history');
+      const inventory = line.map(p => p.name + '@' + p.version);
+      const scope = releaseScope({ inventory, record, admitted: read('admitted'), tracker, seen, attempted,
+        delivery: log.snapshot('delivery'), comparison: log.snapshot('comparison') });
+      requireEvidence(scope !== null);
+      save('scope', scope);
+      return scope;
     },
-    prepare(actions) { save('plan', actions); },
-    begin(index) {
-      const plan = read('plan');
-      requireEvidence(Array.isArray(plan) && plan.length === order.length &&
-        plan.every((v) => v === 'skip' || v === 'publish'));
-      if (index > 0) requireEvidence(read('confirmed-' + (index - 1)) === true);
-      // Exclusive creation happens before a possible npm write, even on a
-      // second process in the same runner. The next step needs confirmation.
+    lookup: log.lookup,
+    retain(index, bytes, files) {
+      requireEvidence(read('scope')[index] === 'fresh');
+      writeFileSync(archivePath(index), bytes, { flag: 'wx', mode: 0o400 });
+      save('payload-' + index, { archive: contentId(bytes), files });
+      candidate(index);
+    },
+    prepare(actions) {
+      const scope = read('scope');
+      requireEvidence(actions.length === order.length && actions.every((action, i) =>
+        action === 'skip' || (action === 'publish' && scope[i] === 'fresh' && log.unseen(i))));
+      save('plan', actions);
+    },
+    // This also runs after an ordinary gate or packing failure. Do not lose
+    // earlier positive observations when a later operation failed.
+    evidence() {
+      read('history');
+      const actions = has('plan') ? read('plan') : [];
+      const unseen = order.map((_, i) => log.unseen(i) && actions[i] !== 'skip');
+      save('evidence', unseen);
+      return unseen;
+    },
+    witness(index) {
+      requireEvidence(read('evidence')[index] === true && log.unseen(index));
+      save('unseen-' + index, true);
+    },
+    beforeRead(index) {
+      const action = planAt(index);
+      if (action === 'publish') requireEvidence(read('unseen-' + index) === true);
+      return action;
+    },
+    ready(index) {
+      requireEvidence(planAt(index) === 'publish' && read('last-' + index) === 'pending');
+      candidate(index);
+      save('ready-' + index, true);
+    },
+    readFailed(index) {
+      return has('last-' + index) && read('last-' + index) === 'unavailable';
+    },
+    failedRead() {
+      const failed = order.map((_, i) => i).filter(i => has('last-' + i) && read('last-' + i) === 'unavailable');
+      requireEvidence(failed.length === 1);
+      const [i] = failed;
+      planAt(i);
+      requireEvidence(!has('started-' + i) && !has('confirmed-' + i));
+    },
+    begin(index, record) {
+      requireEvidence(isDeepStrictEqual(record, read('admitted')));
+      requireEvidence(planAt(index) === 'publish' && read('scope')[index] === 'fresh' &&
+        read('unseen-' + index) === true && read('last-' + index) === 'pending' &&
+        read('ready-' + index) === true);
+      // Exclusive before npm. No fallible registry lookup shares this step.
+      const file = candidate(index);
       save('started-' + index, true);
-      return plan[index];
+      return file;
     },
     confirm(index) { save('confirmed-' + index, true); },
     finish() { requireEvidence(read('confirmed-' + (order.length - 1)) === true); },

@@ -79,7 +79,7 @@ therefore cannot establish this equality. Third-party resolution is a separate o
 ## M8. Publication and retries
 
 For each coordinate in the ordered release line, S1 classifies the exact version and the
-catalogue. A confirmed absence is necessary for publication. M16 adds the history check. An existing version can
+catalogue. A confirmed absence is necessary for publication. M16–M19 add scope and history checks. An existing version can
 be skipped only if the maintained tag selects it. A known older tag is a partial release, even
 when every version exists. An unknown observation or a newer tag blocks the operation.
 
@@ -180,7 +180,7 @@ last reconciled release. Let `C` contain pairs observed on `latest` when prepari
 A submission requires M8's affirmative decision **and** absence from `H ∪ C`. Before issuing it, add
 the pair to `H`. Acknowledgement changes the reason for waiting but grants no further write.
 Before the first write, every planned submission must pass the local archive check and every
-visible target must pass the S1 file comparison. One failed check rules out all writes in this run.
+visible workspace version must pass the S1 file comparison. One failed check rules out all writes in this run.
 Advancing to the next package requires visibility on `latest` and the S1 file comparison.
 
 | M8 observation | Fresh | Attempt uncertain | Acknowledged | Already seen |
@@ -208,6 +208,113 @@ the same package version cannot erase it either. An incomplete history cannot pr
 set is empty.
 
 This argument covers the serialized release workflow, its retained records and the reviewed
-boundary after a completed delivery. It cannot detect a write made independently of that
-workflow. A false positive can stop a release and requires investigation. It cannot authorize
-a second write.
+boundary after a completed delivery. M18 and M19 also require prior observations. It cannot
+detect a write made independently of that workflow. A false positive can stop a release and
+requires investigation. It cannot authorize a second write.
+
+## M18. Who can establish freshness?
+
+In [round 291](https://github.com/thelabmd/UST-Protocol/issues/189#issuecomment-8232834605)
+the caller of M16 could label a version fresh after another check had seen it. M17 also lost
+an observation made before a different package stopped the job. A skipped submission settles
+only the question of an attempt in that step.
+
+Fix a checkout and its M5 decision. The inventory `W` is the domain of the checks. Only a
+pending decision can supply a set `T` for writing. Deferral and verified delivery supply
+the empty set. Neither a manual dispatch nor a recovery reason enlarges that set.
+
+For an exact coordinate keep two kinds of evidence across runs.
+
+* `V` contains versions previously visible, including a version with an older maintained tag.
+  Loss of evidence that a version remained unseen also excludes it from a first submission.
+* `H` contains versions for which a submission could have started. Count the attempt even
+  if its caller lost the reply. A failed registry read alone makes no such attempt.
+
+Both exclusions accumulate by union. They survive a different revision using the same
+coordinate. Neither establishes present availability or that the current files match.
+
+The decision belongs to that same observation. Let `d` be the S5 record accepted by
+the delivery check. Replacing a deferred `d` with a pending one can keep the same seven
+coordinates, checkout identifier and registry answers while creating a new permission.
+The record used to establish and consume `U` must still equal `d`. An accepted mirror
+and an unchanged inventory are separate prerequisites.
+
+Let `D` and `B` be the sets with M8-eligible absence at the delivery and version checks
+of the current release. An absent version below a newer maintained tag fails this test.
+A later retreat of the tag cannot turn the earlier observation into permission.
+Both observations must cover exactly `W`, agree with the checkout and satisfy their gates. Before planning, the unused permissions are
+
+`U₀ = (T ∩ D ∩ B) ∖ (V ∪ H)`.
+
+A positive observation removes its coordinate from `U`. Before a possible send remove
+the coordinate as well. A send requires membership immediately before that transition.
+Merely requiring `U′ ⊆ U` would allow a constant set and repeated sends. By induction on
+observations and attempts, a removed coordinate cannot be sent again while its evidence
+is retained. M19 gives the restart condition for that argument.
+
+Readiness also requires a current M8 absence, a checked local archive (M20), successful
+preflight for the whole line and confirmation of every predecessor in the release order.
+If core and MCP are due, the ready set can move from core alone to empty to MCP alone.
+The last change follows confirmation of core. It adds no permission.
+
+## M19. What survives a stopped runner?
+
+Keep evidence of **observation** separately from evidence of **action**. A later runner
+needs a durable answer for each coordinate before the first possible send, including those
+whose turn has yet to come. A completed check of Light followed by a lost reply for core
+must still exclude Light if its version disappears. A previously absent Light must remain
+eligible after core is confirmed, subject to all fresh checks.
+
+A read immediately before a send can fail without a write. If the read and send share
+one failure outcome, recovery cannot distinguish that execution from a lost reply.
+Give them separate boundaries. A positively identified failed read before the send
+suspends progress. An interrupted read with no such proof may have seen the version.
+A possible send always contributes to `H`.
+
+For each prior run, retain the coordinates with no proof of remaining unseen and
+those whose send boundary may have been entered. Resolve both at the old revision.
+Take the unions over the M17 interval. Missing history cannot yield an empty union.
+A dry run supplies neither kind of evidence. A failed preflight can contribute observations
+without consuming a send.
+
+This argument assumes serialized jobs, complete retained workflow records and the
+reviewed starting boundary in M17. An independent writer or two consistently stale
+answers before the first observation are outside the guarantee. Lost proof may prevent
+progress until reconciliation. Time alone cannot restore a permission.
+
+## M20. Which bytes can be sent?
+
+A name and version identify the slot at the registry. Two source directories with the
+same manifest can produce different archives for that slot. Let `a` denote the checked
+archive and `F` its map of relative file names to contents. The manifest belongs to `F`.
+Let `b` be the file offered for submission and `C` the current checkout.
+
+Require `b = a` and `C(p) = F(p)` for every `p` in the domain of `F`. The two conditions
+are independent. A replacement archive can accompany an unchanged checkout. A changed
+entry point can accompany the original archive. A new file outside the checked archive
+cannot join it during submission.
+
+This model uses digests as identifiers for the checked bytes in one trusted job.
+The archive is local to that job. A restart must run the checks again. Neither this
+comparison nor the existence of a prepared archive establishes a registry write.
+
+## M21. What survives a failed lookup?
+
+For an unsuccessful M1 observation, distinguish **no reply** from a **rejected reply**.
+The exact lookup can return absence while `latest` names the target and the list omits
+it. This observation fails M1. If the tag recedes, a later check can see the same
+absence as after a network failure. Only the latter history can certify that no reply
+exposed the target. Testing membership in the list cannot distinguish the two.
+
+For one observation in query order write `M` for a confirmed missing resource,
+`F` for failure without registry data and `R` for a reply or possible partial data.
+A successful command contributes `R` before validation of its fields. For a failed
+observation the set of traces that preserve eligibility for fresh checks is
+
+    K = { (F), (M, F) }.
+
+This is exhaustive. Without a reply the first lookup either fails or establishes
+absence. In the latter case only failure of the second lookup remains, since two
+confirmed absences complete the observation. Any other failed trace loses proof of
+remaining unseen. In particular `(R, F)` and `(M, R)` both exclude a first send.
+Membership in `K` gives no permission to send. M18 and M19 still apply.

@@ -936,6 +936,10 @@
     {
       "round": 291,
       "no_recap": "Round 291 continues #189 after the verified delivery of rc.73. The issue stays open for review of restart behavior and its own closing report and diary decision."
+    },
+    {
+      "round": 292,
+      "no_recap": "Round 292 revises the restart decision in #189 following the paired replay recorded in #192. Both issues remain open for review and separate reporting."
     }
   ]
 }

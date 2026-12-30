@@ -11,9 +11,11 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { observe, publishedDifferences } from './release-checks/registry.mjs';
+import { publishedDifferences } from './release-checks/registry.mjs';
+import { gateObserver } from './release-checks/observations.mjs';
 import { PARTIAL_RELEASE, versionOrder, deliveryRecord, deliveryState } from './release-checks/policy.mjs';
 
+const gate = gateObserver('delivery');
 const root = fileURLToPath(new URL('..', import.meta.url));
 const workspaces = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces;
 const pubState = new Map();
@@ -28,7 +30,7 @@ for (const ws of workspaces) {
   const pkg = JSON.parse(readFileSync(join(root, ws, 'package.json'), 'utf8'));
   const spec = pkg.name + '@' + pkg.version;
   let observed;
-  try { observed = observe(pkg); }
+  try { observed = gate.lookup(pkg); }
   catch {
     unknown++;
     fail(ws + ': registry result unknown. Check the exact version, catalogue and dist-tags.');
@@ -115,7 +117,9 @@ for (const [name, { state, version, tags }] of pubState) {
       console.log('  ℹ ' + label + ' (legacy tag)');
       continue;
     }
-    if (state === 'pending' || target === version) console.log('  ✓ ' + label);
+    if (state === 'pending' && versionOrder(version, target) < 0)
+      fail(label + ' is newer than the pending workspace version ' + version);
+    else if (state === 'pending' || target === version) console.log('  ✓ ' + label);
     else fail(label + ' differs from the released version ' + version, versionOrder(version, target) > 0);
   }
 }
@@ -158,6 +162,7 @@ if (!blockers) {
     [name + '@' + version, state !== 'published' ? 'pending' : tags.latest === version ? 'current' : 'lagging']));
   const delivery = deliveryState({ record, packages, tracker });
   if (['pending', 'deferred', 'partial', 'awaiting-evidence', 'verified'].includes(delivery)) {
+    gate.complete(record);
     console.log('  · delivery: ' + delivery + ' · #' + record.issue + ' (tracker snapshot)');
     if (record.review) {
       const due = !record.review.startsWith('after ') && record.review <= new Date().toISOString().slice(0, 10);

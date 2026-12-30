@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Read-only npm observations for the two release gates. Never run package code.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, isAbsolute } from 'node:path';
@@ -11,22 +12,36 @@ const options = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 
 const registry = '--registry=https://registry.npmjs.org/';
 const versionString = (v) => typeof v === 'string' && /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(v);
 
-function view(spec, ...fields) {
+function view(record, spec, ...fields) {
   const r = spawnSync('npm', ['view', spec, ...fields, '--json', registry, '--prefer-online'], options);
   // Diagnostics can include local configuration. Only the structured error code is evidence.
-  if (r.error || r.signal || r.status === null) throw new Error('npm view did not complete');
+  // S21. Preserve the presence of a reply even when parsing or validation
+  // fails. The journal needs the outcome alone.
+  const interrupted = r.error || r.signal || r.status === null;
   let value;
-  try { value = JSON.parse(r.stdout); } catch { throw new Error('npm view returned invalid JSON'); }
-  if (r.status === 0 && value !== null) return value;
-  if (r.status !== 0 && value?.error?.code === 'E404') return null;
-  throw new Error('npm view failed without a confirmed absence');
+  if (!interrupted) {
+    try { value = JSON.parse(r.stdout); } catch { /* classified below */ }
+  }
+  if (r.status !== 0 || interrupted) {
+    const code = value?.error?.code;
+    const isolated = typeof code === 'string' && code.length > 0 && Object.keys(value).length === 1;
+    if (isolated && code === 'E404') {
+      record('missing');
+      return null;
+    }
+    record(isolated || !r.stdout?.trim() ? 'unavailable' : 'reply');
+    throw new Error(interrupted ? 'npm view did not complete' : 'npm view failed without a confirmed absence');
+  }
+  record('reply');
+  if (value === undefined || value === null) throw new Error('npm view returned invalid JSON');
+  return value;
 }
 
-export function observe({ name, version }) {
+export function observe({ name, version }, record = () => {}) {
   if (typeof name !== 'string' || !/^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/.test(name) || !versionString(version))
     throw new Error('Invalid workspace name or version');
-  const exact = view(name + '@' + version, 'version');
-  const catalog = view(name, 'versions', 'dist-tags');
+  const exact = view(record, name + '@' + version, 'version');
+  const catalog = view(record, name, 'versions', 'dist-tags');
   // Reserve null for a confirmed package E404. A successful response with a
   // missing or null versions field does not establish catalogue absence.
   if (catalog !== null && !Array.isArray(catalog?.versions)) throw new Error('Missing version list');
@@ -82,6 +97,13 @@ function walk(dir, base = '') {
     if (!f.isFile()) throw new Error('Unsupported archive entry');
     return [rel];
   });
+}
+
+// S20 takes the file list from the checked tarball. The submitter can
+// only pass that archive, so a new workspace file cannot join it later.
+export const contentId = bytes => createHash('sha512').update(bytes).digest('hex');
+export function packageFiles(dir, paths = walk(dir)) {
+  return Object.fromEntries(paths.map(path => [path, contentId(entry(dir, path))]));
 }
 
 // S1 applies both to versions present at preflight and to those that arrive

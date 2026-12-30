@@ -29,7 +29,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareSurface, versionOrder, versionRecorded, PARTIAL_RELEASE } from './release-checks/policy.mjs';
-import { inspectArchive, observe, surface } from './release-checks/registry.mjs';
+import { inspectArchive, surface } from './release-checks/registry.mjs';
+import { gateObserver } from './release-checks/observations.mjs';
+
+const gate = gateObserver('comparison');
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 // #103 brought the capability gap to zero when that line shipped. Later releases
@@ -150,7 +153,7 @@ for (const pkg of pkgs) {
   const { name, version } = pkg;
   let stage = 'registry metadata';
   try {
-    const { state, tags } = observe(pkg);
+    const { state, tags } = gate.lookup(pkg);
     if (name === 'ust-protocol') corePublished = state === 'published';
     if (state !== 'published') pending++;
     if (state === 'first') {
@@ -159,6 +162,7 @@ for (const pkg of pkgs) {
     }
     const latest = tags.latest;
     const order = versionOrder(version, latest);
+    if (order < 0) fail.push(name + ': latest is newer than the workspace version ' + version);
     if (order) notes.push(name + ': repo ' + version + (order > 0 ? ' ahead of ' : ' behind ') + 'latest ' + latest);
     stage = 'workspace entry points';
     const current = surface(join(root, pkg.dir), pkg);
@@ -204,3 +208,4 @@ console.log('  latest lacks ' + missingExports + ' observed export(s) and ' + mi
   ' command(s) across the measured packages');
 for (const message of [...fail, ...partial]) console.log('    ✗ ' + message);
 process.exitCode = fail.length ? 1 : partial.length ? PARTIAL_RELEASE : 0;
+if (!fail.length) gate.complete(true);

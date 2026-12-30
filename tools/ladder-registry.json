@@ -2676,6 +2676,14 @@
       "code": "tools/release-checks/policy.mjs :: submissionAction",
       "vector": "tools/release-checks/vectors.json :: accepted-invisible",
       "test": "tools/release-checks/checks.test.mjs :: Apply the same absence before and after submission. M17 and S17 check what a new runner can infer. The imported attempts.test.mjs replays the seven delays and a lost response, rejects missing history and stops when a late archive differs."
+    },
+    {
+      "round": 292,
+      "math": "tools/release-checks/MODEL.md :: M18. Who can establish freshness?",
+      "spec": "tools/release-checks/SPEC.md :: S18. Who can establish freshness?",
+      "code": "tools/release-checks/policy.mjs :: releaseScope",
+      "vector": "tools/release-checks/vectors.json :: seen-at-delivery",
+      "test": "tools/release-checks/checks.test.mjs :: Check the grant against both gates. The workflow tests exercise S19 with the same final absence and different earlier checks, a failed last read, a lost reply and an eligible first send. S20 checks replacement of the archive and changes to the packed files before submission. S21 replays a contradictory tag and a failed lookup through the actual readers across runs."
     }
   ],
   "first_accounted_round": 76,

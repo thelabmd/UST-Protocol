@@ -8,8 +8,8 @@ import { readFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { observe, publishedDifferences } from './release-checks/registry.mjs';
-import { PARTIAL_RELEASE, publishAction, submissionAction } from './release-checks/policy.mjs';
+import { observe, packageFiles, publishedDifferences } from './release-checks/registry.mjs';
+import { PARTIAL_RELEASE, deliveryRecord, publishAction, submissionAction } from './release-checks/policy.mjs';
 import { releaseJob } from './release-checks/attempts.mjs';
 
 const argv = process.argv.slice(2);
@@ -36,7 +36,7 @@ const line = ORDER.map((dir) => {
 
 // npm pack writes only into this invocation's temporary directory. A dry run
 // never needs a registry lookup, a publish hook or a tag operation.
-function checkPackage({ cwd, name, version }) {
+function checkPackage({ cwd, name, version }, retain) {
   const work = mkdtempSync(join(tmpdir(), 'ustpub-'));
   const run = (cmd, argv) => execFileSync(cmd, argv, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
   try {
@@ -59,17 +59,18 @@ function checkPackage({ cwd, name, version }) {
       console.log('   Module loads, ' + count + ' exports');
     }
     const files = run('tar', ['-tzf', join(work, tgz)]).split('\n').filter(Boolean);
+    if (retain) retain(readFileSync(join(work, tgz)), packageFiles(join(work, 'package')));
     console.log('   ' + files.length + ' files');
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
-function inspect(pkg, evidence) {
+function inspect(pkg, evidence, lookup = observe) {
   try {
-    const observation = observe(pkg);
+    const observation = lookup(pkg);
     const action = publishAction({ args: [], version: pkg.version, observation });
-    return { pkg, action: submissionAction({ action, evidence }) };
+    return { pkg, evidence, action: submissionAction({ action, evidence }) };
   } catch {
     return { pkg, action: 'reject' };
   }
@@ -77,11 +78,13 @@ function inspect(pkg, evidence) {
 
 function requireReady(observations, preparing = false) {
   let partial = false, blocked = false;
-  for (const { pkg, action } of observations) {
+  for (const { pkg, action, evidence } of observations) {
     if (action === 'skip' || (preparing && action === 'publish')) continue;
     if (action === 'lagging') partial = true;
     else blocked = true;
-    const reason = action === 'wait' ? 'unconfirmed attempt, no further writes' : action;
+    const waiting = evidence === 'seen' ? 'no fresh permission, no further writes'
+      : 'unconfirmed attempt, no further writes';
+    const reason = action === 'wait' ? waiting : action;
     console.error(pkg.name + '@' + pkg.version + ' not confirmed on latest (' + reason + ')');
   }
   if (blocked || partial) process.exit(blocked ? 1 : PARTIAL_RELEASE);
@@ -89,12 +92,12 @@ function requireReady(observations, preparing = false) {
 
 // Do not extend an ambiguous write into a second one. The total scheduled
 // delay is 180 s. An error stops immediately, regardless of the budget left.
-function waitForVisibility(first, evidence) {
+function waitForVisibility(first) {
   let seen = first;
   for (const seconds of [2, 4, 8, 16, 30, 30, 30, 30, 30]) {
     if (seen.action !== 'wait' && seen.action !== 'lagging') break;
     execFileSync('sleep', [String(seconds)]);
-    seen = inspect(seen.pkg, evidence);
+    seen = inspect(seen.pkg, first.evidence);
   }
   return seen;
 }
@@ -106,47 +109,71 @@ async function checkPublished(pkg) {
   }
 }
 
+function currentDecision() {
+  const inventory = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).workspaces;
+  if (!Array.isArray(inventory) || inventory.length !== ORDER.length ||
+      new Set(inventory).size !== ORDER.length || ORDER.some(dir => !inventory.includes(dir))) {
+    throw new Error('Release order and workspace inventory differ');
+  }
+  return deliveryRecord({
+    changelog: readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'),
+    version: line.find(pkg => pkg.name === 'ust-protocol').version,
+  });
+}
+
 async function prepare(job) {
-  const prior = job.history();
-  const observations = line.map((pkg) =>
-    inspect(pkg, prior.has(pkg.name + '@' + pkg.version) ? 'attempted' : 'fresh'));
+  const record = currentDecision();
+  const tracker = JSON.parse(readFileSync(join(ROOT, 'tools/tracker-state.json'), 'utf8'));
+  const scope = job.scope(record, tracker);
+  const observations = line.map((pkg, i) => inspect(pkg, scope[i], p => job.lookup('plan', p)));
   // An unrelated read error must still block a line with an invisible attempt.
   if (observations.some((o) => o.action === 'reject')) requireReady(observations, true);
   for (const [i, seen] of observations.entries()) {
     if (seen.action !== 'wait') continue;
-    observations[i] = waitForVisibility(seen, 'attempted');
+    observations[i] = waitForVisibility(seen);
     if (observations[i].action === 'reject') requireReady(observations, true);
   }
   requireReady(observations, true);
   // An earlier CI check could have seen a 404 for a now-visible version.
   // A local failure in a later package must leave every submission step unstarted.
-  for (const seen of observations) {
+  for (const [i, seen] of observations.entries()) {
     if (seen.action === 'skip') await checkPublished(seen.pkg);
-    else checkPackage(seen.pkg);
+    else checkPackage(seen.pkg, (bytes, files) => job.retain(i, bytes, files));
   }
   job.prepare(observations.map((o) => o.action));
   console.log('Release plan checked. No packages published in preflight.');
 }
 
-async function submit(job, index) {
+async function recheck(job, index) {
   const pkg = line[index];
-  const planned = job.begin(index);
-  const seen = inspect(pkg, planned === 'publish' ? 'fresh' : 'seen');
+  const planned = job.beforeRead(index);
+  const seen = inspect(pkg, planned === 'publish' ? 'fresh' : 'seen', p => job.lookup('last', p));
+  if (seen.action === 'reject' && job.readFailed(index)) console.log('suspended=yes');
   requireReady([seen], true);
   if (seen.action === 'publish') {
-    console.log('Submitting ' + pkg.name + '@' + pkg.version + ' on latest');
-    try {
-      execFileSync('npm', ['publish', '--tag', 'latest'], { cwd: pkg.cwd, stdio: 'pipe' });
-    } catch {
-      console.error('Submission outcome uncertain. Stop and verify before resuming.');
-      process.exit(1);
-    }
-    console.log('npm acknowledged ' + pkg.name + '@' + pkg.version + '. Checking visibility.');
-    requireReady([waitForVisibility(inspect(pkg, 'acknowledged'), 'acknowledged')]);
-  } else {
-    console.log(pkg.name + '@' + pkg.version + ' already available on latest, skipping');
+    job.ready(index);
+    console.log('send=yes');
+    return;
   }
   if (planned === 'publish') await checkPublished(pkg);
+  job.confirm(index);
+  console.error('Already on latest. No submission needed for ' + pkg.name);
+}
+
+async function submit(job, index) {
+  const pkg = line[index];
+  const file = job.begin(index, currentDecision());
+  console.log('Submitting ' + pkg.name + '@' + pkg.version + ' on latest');
+  try {
+    execFileSync('npm', ['publish', file, '--ignore-scripts', '--workspaces=false', '--tag', 'latest'],
+      { cwd: pkg.cwd, stdio: 'pipe' });
+  } catch {
+    console.error('Submission outcome uncertain. Stop and verify before resuming.');
+    process.exit(1);
+  }
+  console.log('Submission acknowledged. Waiting for the exact version and latest.');
+  requireReady([waitForVisibility(inspect(pkg, 'acknowledged'))]);
+  await checkPublished(pkg);
   job.confirm(index);
 }
 
@@ -167,11 +194,20 @@ function main() {
   const job = releaseJob(ORDER, line, argv[1], { id: Number(id), number: Number(number), attempt: Number(attempt), sha });
   if (mode === 'history') return job.collect();
   if (mode === 'observe') return prepare(job);
-  if (mode === 'submit') return submit(job, ORDER.indexOf(args[1]));
+  // Only these two commands write step outputs. Keep diagnostics on stderr.
+  if (mode === 'evidence') {
+    job.evidence().forEach((unseen, i) => { if (unseen) console.log('p' + i + '=yes'); });
+    return;
+  }
+  const index = ORDER.indexOf(args[1]);
+  if (mode === 'unseen') return job.witness(index);
+  if (mode === 'read') return recheck(job, index);
+  if (mode === 'failed-read') return job.failedRead();
+  if (mode === 'submit') return submit(job, index);
   if (mode !== 'verify') throw new Error('Invalid release operation');
   job.finish();
   requireReady(line.map((pkg) => inspect(pkg, 'seen')));
-  console.log(line.length + '/' + line.length + ' target versions confirmed on latest. Verify archives, provenance and a clean install separately.');
+  console.log(line.length + '/' + line.length + ' workspace versions confirmed on latest. Verify archives, provenance and a clean install separately.');
 }
 
 try {

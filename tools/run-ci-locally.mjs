@@ -16,6 +16,7 @@
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { canResume } from './release-checks/policy.mjs';
+import { journal } from './release-checks/observations.mjs';
 
 const YML = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const lines = YML.split('\n');
@@ -47,10 +48,21 @@ for (const l of lines) {
 const gates = steps.filter((s) => !/^npm (install|ci)\b/.test(s.cmd));
 if (gates.length < 20) { console.error(`✗ only ${gates.length} steps parsed from ci.yml — the parser has gone blind, refusing to report a pass`); process.exit(1); }
 
+// The release job captures the actual inputs of S18. Standalone CI and
+// dry runs execute the same commands without creating a release journal.
+const capture = process.argv.includes('--release');
+const readers = new Map([
+  ['node tools/npm-drift-check.mjs', ''],
+  ['npm run test:version-truth', ' --'],
+]);
+if (capture && [...readers.keys()].some(cmd => gates.filter(s => s.cmd === cmd).length !== 1))
+  throw new Error('Expected one delivery and one version check before release');
 const failed = [];
 for (const [i, s] of gates.entries()) {
   process.stdout.write(`  [${String(i + 1).padStart(2)}/${gates.length}] ${s.name.slice(0, 78)}\r`);
-  try { execSync(s.cmd, { cwd: new URL('..', import.meta.url).pathname, stdio: 'pipe' }); }
+  const cmd = capture && readers.has(s.cmd)
+    ? s.cmd + readers.get(s.cmd) + ' --release-observations "$RUNNER_TEMP"' : s.cmd;
+  try { execSync(cmd, { cwd: new URL('..', import.meta.url).pathname, stdio: 'pipe' }); }
   catch (e) {
     failed.push({ s, status: e.status, out: (e.stdout?.toString() ?? '') + (e.stderr?.toString() ?? '') });
   }
@@ -75,5 +87,10 @@ if (RESUME) {
   if (!tolerated.length) console.log('    (nothing to tolerate — the line may already be whole)');
 }
 if (blocking.length) process.exit(1);
+if (capture) {
+  const log = journal(process.argv[process.argv.indexOf('--release') + 1]);
+  if (log.read('comparison-result') !== true) throw new Error('Missing version check');
+  log.save('admitted', log.read('delivery-result'));
+}
 if (tolerated.length) console.log('  Recovery may continue with the reported differences.');
 else console.log('  ✓ Every local workflow check passed.');

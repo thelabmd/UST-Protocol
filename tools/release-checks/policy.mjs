@@ -170,7 +170,10 @@ export function publishAction({ args, order: directories, version, observation }
   if (args.length === 1 && args[0] === '--dry-run') return 'pack';
   if (args.length === 1 && args[0] === '--history') return 'history';
   if (args.length === 1 && args[0] === '--verify') return 'verify';
-  if (args.length === 2 && args[0] === '--submit' && Array.isArray(directories) && directories.includes(args[1])) return 'submit';
+  if (args.length === 1 && args[0] === '--evidence') return 'evidence';
+  if (args.length === 1 && args[0] === '--failed-read') return 'failed-read';
+  if (args.length === 2 && ['--unseen', '--read', '--submit'].includes(args[0]) &&
+      Array.isArray(directories) && directories.includes(args[1])) return args[0].slice(2);
   if (args.length) return 'reject';
   if (observation === undefined) return 'observe';
   if (observation?.state === 'first') return 'publish';
@@ -278,4 +281,61 @@ export function submissionSteps({ order, steps }) {
     attempted.push(order[i]);
   }
   return attempted;
+}
+
+// S18. A registry answer can rule out a first submission. Only the complete
+// delivery decision and both checks can establish the initial permission.
+export function releaseScope({ inventory, record, admitted, delivery, comparison, tracker, seen, attempted }) {
+  if (!isDeepStrictEqual(record, admitted)) return null;
+  if (!Array.isArray(inventory) || !inventory.length || new Set(inventory).size !== inventory.length ||
+      !Array.isArray(seen) || !Array.isArray(attempted) ||
+      !Array.isArray(record?.targets) || new Set(record.targets).size !== record.targets.length) return null;
+  const keys = inventory.slice().sort();
+  for (const rows of [delivery, comparison]) {
+    if (!rows || !isDeepStrictEqual(Object.keys(rows).sort(), keys) ||
+        keys.some(id => !['current', 'lagging', 'pending'].includes(rows[id]))) return null;
+  }
+  const state = deliveryState({ record, packages: delivery, tracker });
+  if (!['pending', 'partial', 'awaiting-evidence', 'verified', 'deferred'].includes(state)) return null;
+  return inventory.map(id => {
+    if (attempted.includes(id)) return 'attempted';
+    if (record.status !== 'pending' || !record.targets.includes(id) || seen.includes(id) ||
+        delivery[id] !== 'pending' || comparison[id] !== 'pending') return 'seen';
+    return 'fresh';
+  });
+}
+
+// S19. One coordinate in one completed job. Only a positive witness can
+// preserve eligibility across a lost runner. S17 independently counts sends.
+export function retainedEvidence({ history, plan, evidence, unseen, read, submit, failedRead }) {
+  const valid = ['success', 'failure', 'cancelled', 'timed_out', 'skipped'];
+  const phases = [plan, evidence, unseen, read, submit];
+  if (![history, ...phases, failedRead].every(s => valid.includes(s))) return null;
+  if (history !== 'success') {
+    return [...phases, failedRead].every(s => s === 'skipped') ? 'unseen' : null;
+  }
+  if (evidence !== 'success' && unseen !== 'skipped') return null;
+  if ((plan !== 'success' || evidence !== 'success') && read !== 'skipped') return null;
+  if (submit !== 'skipped') {
+    return read === 'success' && unseen === 'success' ? 'attempted' : null;
+  }
+  if (unseen !== 'success') return 'seen';
+  if (read === 'skipped' || (read === 'failure' && failedRead === 'success')) return 'unseen';
+  return 'seen';
+}
+
+// S20. Inputs are content identifiers. A matching manifest cannot stand in
+// for the other files, and a matching checkout cannot bless a different tar.
+export function payloadMatches({ archive, stored, files, checkout }) {
+  if (typeof archive !== 'string' || !archive || stored !== archive || !files || !checkout ||
+      Array.isArray(files) || Array.isArray(checkout) || !Object.hasOwn(files, 'package.json')) return false;
+  return Object.entries(files).every(([name, id]) => typeof id === 'string' && id.length > 0 &&
+    Object.hasOwn(checkout, name) && checkout[name] === id);
+}
+
+// S21. On a failed lookup only these complete traces preserve proof that
+// the runner received no registry data about the target.
+export function failedObservation({ trace }) {
+  return isDeepStrictEqual(trace, ['unavailable']) ||
+    isDeepStrictEqual(trace, ['missing', 'unavailable']) ? 'unavailable' : 'conflict';
 }

@@ -92,52 +92,144 @@ jobs:
         env:
           RESUME_REASON: ${{ inputs.resume-reason }}
         run: printf 'RESUME — %s\n' "$RESUME_REASON"
+      - name: Check earlier submission steps
+        id: history
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --history
       - name: the full local mirror of CI, before anything leaves
-        run: node tools/run-ci-locally.mjs ${{ inputs.resume-reason != '' && '--resume' || '' }}
+        run: node tools/run-ci-locally.mjs ${{ !inputs.dry-run && '--release' || '--dry-run' }} "$RUNNER_TEMP" ${{ inputs.resume-reason != '' && '--resume' || '' }}
 
 
       - name: Check local archives
         if: inputs.mode == 'publish' && inputs.dry-run
         run: node tools/publish-line.mjs --dry-run
 
-      # The names below are the record a fresh runner reads. The test
-      # compares each name and command with ORDER, including skipped steps.
-      - name: Check earlier submission steps
-        if: inputs.mode == 'publish' && !inputs.dry-run
-        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --history
+      # S18 and S19. Earlier observations survive an ordinary preflight failure.
+      # Only a successful Unseen step can preserve a first send across runners.
       - name: Inspect the release line
         if: inputs.mode == 'publish' && !inputs.dry-run
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN"
+      - name: Record release observations
+        id: evidence
+        if: always() && !cancelled() && steps.history.outcome == 'success'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --evidence >> "$GITHUB_OUTPUT"
+      - name: Unseen packages/ust-protocol
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p0 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-protocol
+      - name: Unseen packages/ust-mcp
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p1 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-mcp
+      - name: Unseen packages/ust-web-signer
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p2 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-web-signer
+      - name: Unseen packages/ust-light
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p3 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-light
+      - name: Unseen packages/ust-rfc6962-verify
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p4 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-rfc6962-verify
+      - name: Unseen packages/ust-ots-verify
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p5 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-ots-verify
+      - name: Unseen packages/ust-rekor-verify
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p6 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-rekor-verify
+      - name: Unseen packages/diarium
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p7 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/diarium
+      - name: Unseen packages/ust-operator
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p8 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-operator
+      - name: Unseen packages/ust-cli
+        if: always() && !cancelled() && steps.evidence.outcome == 'success' && steps.evidence.outputs.p9 == 'yes'
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --unseen packages/ust-cli
+
+      # A Read step cannot publish. A Submit step consumes its permission
+      # even if the answer never reaches this runner.
+      - name: Read packages/ust-protocol
+        id: read0
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-protocol >> "$GITHUB_OUTPUT"
       - name: Submit packages/ust-protocol
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read0.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-protocol
+      - name: Read packages/ust-mcp
+        id: read1
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-mcp >> "$GITHUB_OUTPUT"
       - name: Submit packages/ust-mcp
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read1.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-mcp
+      - name: Read packages/ust-web-signer
+        id: read2
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-web-signer >> "$GITHUB_OUTPUT"
       - name: Submit packages/ust-web-signer
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read2.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-web-signer
+      - name: Read packages/ust-light
+        id: read3
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-light >> "$GITHUB_OUTPUT"
       - name: Submit packages/ust-light
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read3.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-light
+      - name: Read packages/ust-rfc6962-verify
+        id: read4
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-rfc6962-verify >> "$GITHUB_OUTPUT"
       - name: Submit packages/ust-rfc6962-verify
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read4.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-rfc6962-verify
+      - name: Read packages/ust-ots-verify
+        id: read5
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-ots-verify >> "$GITHUB_OUTPUT"
       - name: Submit packages/ust-ots-verify
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read5.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-ots-verify
+      - name: Read packages/ust-rekor-verify
+        id: read6
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-rekor-verify >> "$GITHUB_OUTPUT"
       - name: Submit packages/ust-rekor-verify
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read6.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-rekor-verify
+      - name: Read packages/diarium
+        id: read7
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/diarium >> "$GITHUB_OUTPUT"
       - name: Submit packages/diarium
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read7.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/diarium
+      - name: Read packages/ust-operator
+        id: read8
+        if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-operator >> "$GITHUB_OUTPUT"
       - name: Submit packages/ust-operator
-        if: inputs.mode == 'publish' && !inputs.dry-run
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read8.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-operator
-      - name: Submit packages/ust-cli
+      - name: Read packages/ust-cli
+        id: read9
         if: inputs.mode == 'publish' && !inputs.dry-run
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --read packages/ust-cli >> "$GITHUB_OUTPUT"
+      - name: Submit packages/ust-cli
+        if: inputs.mode == 'publish' && !inputs.dry-run && steps.read9.outputs.send == 'yes'
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --submit packages/ust-cli
-      - name: Confirm every target on latest
+      - name: Confirm every workspace version on latest
         if: inputs.mode == 'publish' && !inputs.dry-run
         run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --verify
+      - name: Confirm failed read
+        if: >-
+          failure() && !cancelled() &&
+          (steps.read0.outputs.suspended == 'yes' ||
+           steps.read1.outputs.suspended == 'yes' ||
+           steps.read2.outputs.suspended == 'yes' ||
+           steps.read3.outputs.suspended == 'yes' ||
+           steps.read4.outputs.suspended == 'yes' ||
+           steps.read5.outputs.suspended == 'yes' ||
+           steps.read6.outputs.suspended == 'yes' ||
+           steps.read7.outputs.suspended == 'yes' ||
+           steps.read8.outputs.suspended == 'yes' ||
+           steps.read9.outputs.suspended == 'yes')
+        run: node tools/publish-line.mjs --job "$RUNNER_TEMP" "$UST_RELEASE_RUN" --failed-read
