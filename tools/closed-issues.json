@@ -378,6 +378,10 @@
   "180": {
    "closed_at": "2026-09-03T13:09:54Z",
    "title": "A universal vocabulary for capability state, and SUPPORT.md as the protocol's rendered report rather than a page about o"
+  },
+  "189": {
+   "closed_at": "2026-12-31T05:46:31Z",
+   "title": "npm release checks — a declared hold can still report full parity"
   }
  }
 }
