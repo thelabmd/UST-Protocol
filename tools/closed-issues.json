@@ -382,6 +382,10 @@
   "189": {
    "closed_at": "2026-12-31T05:46:31Z",
    "title": "npm release checks — a declared hold can still report full parity"
+  },
+  "191": {
+   "closed_at": "2026-12-31T11:06:42Z",
+   "title": "How UST passes on knowledge — an audit of our automated documentation checks"
   }
  }
 }
