@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // @assurance 3 canfail:yes — fixed observations and negative controls, independent of the live registry
-import { test } from 'node:test';
+import { after, afterEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checkInstall, installedInputs } from './candidate-tree.mjs';
+import { collect } from './results.mjs';
+import { boundary, inventory } from './overlap.mjs';
 import { publisherFixture } from './attempts.test.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -13,7 +17,20 @@ import { listTools } from '../../packages/ust-mcp/index.mjs';
 import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
   siblingRangeDrift, publishAction, reviewCommand, readerSelector, exampleResult, submittedArtwork,
   verdictCoverage, guideAtEntry, commonEvidence, submissionAction, submissionSteps,
-  releaseScope, retainedEvidence, payloadMatches, failedObservation } from './policy.mjs';
+  releaseScope, retainedEvidence, payloadMatches, failedObservation, completeRun, observedFailures, reportedPositions } from './policy.mjs';
+
+// The ordinary CI command has no custom reporter. Check its actual order
+// against the same reviewed inputs, including tests from attempts.test.mjs.
+// A deliberate --test-name-pattern diagnostic must select a nonempty subset.
+const executed = [];
+afterEach(t => { executed.push(t.name); });
+after(() => {
+  const planned = inventory(fileURLToPath(new URL('../../', import.meta.url)));
+  const focused = process.execArgv.some(arg => /^--test-name-pattern(?:=|$)/.test(arg));
+  assert.ok(executed.length, 'Empty release test selection');
+  assert.deepEqual(executed, focused ? planned.filter(n => executed.includes(n)) : planned,
+    'Release tests differ from cases.json and the evidence table');
+});
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const { vectors, verdictCases } = JSON.parse(read('vectors.json'));
@@ -23,7 +40,7 @@ const rules = {
   S10: readerSelector, S11: exampleResult, S12: submittedArtwork,
   S13: verdictCoverage, S14: guideAtEntry, S15: commonEvidence,
   S16: submissionAction, S17: submissionSteps, S18: releaseScope, S19: retainedEvidence, S20: payloadMatches,
-  S21: failedObservation,
+  S21: failedObservation, S22: completeRun, S23: observedFailures, S24: reportedPositions,
 };
 
 for (const { id, rule, input, expected } of vectors) {
@@ -844,4 +861,244 @@ test('the package reader sees a working link before the example prints any tiers
   const page = ['## Verify a document', link, example, '## Trust tiers', '| Identity / time | A | B |'].join('\n\n');
   assert(section(page));
   assert.throws(() => section(page.replace(link, '').replace(example, example + '\n' + link)), /verdict guide/);
+});
+
+test('an early test run cannot move live evidence or omit a gate', () => {
+  const tests = 'node --test tools/release-checks/checks.test.mjs';
+  const drift = 'node tools/npm-drift-check.mjs', truth = 'npm run test:version-truth';
+  const order = ['first', tests, drift, 'next', truth];
+  assert.equal(boundary(order), 1);
+  for (const cmd of [tests, drift, truth]) {
+    assert.throws(() => boundary(order.filter(item => item !== cmd)), /Expected one/);
+    assert.throws(() => boundary([...order, cmd]), /Expected one/);
+  }
+  assert.throws(() => boundary([drift, tests, truth]), /must follow/);
+  assert.throws(() => boundary([truth, tests, drift]), /must follow/);
+});
+
+test('only native terminal successes count towards the release plan', async () => {
+  const data = { file: 'case.mjs', name: 'one', nesting: 0 };
+  const pass = { type: 'test:pass', data };
+  const plan = { type: 'test:plan', data: { count: 1, nesting: 0 } };
+  assert.deepEqual(await collect([pass, plan]), { passed: ['one'], plan: 1 });
+  for (const change of [{ skip: true }, { todo: '' }, { nesting: 1 }, { file: undefined }])
+    await assert.rejects(collect([{ type: pass.type, data: { ...data, ...change } }, plan]), /incomplete/);
+  for (const events of [[pass], [plan], [pass, plan, plan], [pass, { type: 'test:fail' }, plan],
+    [{ type: 'test:stdout', data: { message: 'ok 1 - one' } }, plan]])
+    await assert.rejects(collect(events), /incomplete/);
+});
+
+test('the observed candidate and the reviewed list must both match', () => {
+  const expected = inventory(fileURLToPath(new URL('../../', import.meta.url)));
+  const report = { run: 'fresh', start: 'A', end: 'A', plan: expected.length, passed: expected.slice() };
+  const input = { run: 'fresh', checkout: 'A', expected, report };
+  assert.ok(expected.length > vectors.length);
+  assert.ok(completeRun(input));
+  assert.ok(!completeRun({ ...input, run: 'other' }));
+  assert.ok(!completeRun({ ...input, checkout: 'B' }));
+  report.passed[0] = report.passed[1];
+  assert.ok(!completeRun(input));
+});
+
+test('ordinary overlap cannot be combined with release or recovery', t => {
+  const { root } = fixture(t);
+  mkdirSync(join(root, '.github/workflows'), { recursive: true });
+  writeFileSync(join(root, '.github/workflows/ci.yml'), '      - run: true\n'.repeat(20));
+  for (const arg of ['--release', '--resume', '--dry-run']) {
+    const child = spawnSync(process.execPath, ['tools/run-ci-locally.mjs', '--overlap', arg],
+      { cwd: root, encoding: 'utf8', env: { HOME: root, TMPDIR: root } });
+    assert.ifError(child.error);
+    assert.equal(child.status, 1);
+    assert.match(child.stderr, /ordinary local CI only/);
+  }
+});
+
+test('an offline copy refuses installations that require build steps', t => {
+  const root = mkdtempSync(join(tmpdir(), 'install-check-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const save = (file, value) => writeFileSync(join(root, file), JSON.stringify(value));
+  const pkg = { workspaces: [] }, packages = { '': {} };
+  save('package.json', pkg);
+  save('package-lock.json', { packages });
+  assert.doesNotThrow(() => checkInstall(root));
+  save('package-lock.json', { packages: { ...packages, 'node_modules/example': { hasInstallScript: true } } });
+  assert.throws(() => checkInstall(root), /Unsupported/);
+  save('package-lock.json', { packages });
+  save('package.json', { ...pkg, scripts: { postinstall: 'false' } });
+  assert.throws(() => checkInstall(root), /ordinary build/);
+});
+
+// Preserve state between two tests. Running them in separate processes would
+// conceal the failure when the second test must notice the first one's write.
+test('the ordinary mirror and the overlap reject the same process-local failure', t => {
+  const temp = mkdtempSync(join(tmpdir(), 'ci-order-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const root = join(temp, 'source'), bin = join(temp, 'bin');
+  mkdirSync(bin);
+  const env = { HOME: temp, TMPDIR: temp, PATH: [bin, dirname(process.execPath), '/usr/bin', '/bin'].join(delimiter) };
+  const git = (...args) => execFileSync('git', args, { cwd: root, env, stdio: 'pipe' });
+  execFileSync('git', ['clone', '--local', '--shared', '--no-checkout', '--quiet',
+    fileURLToPath(new URL('../../', import.meta.url)), root], { env, stdio: 'pipe' });
+
+  // A dependency-free fixture. A different install command, a network call
+  // or an attempt to publish must fail before reaching any real npm.
+  writeFileSync(join(bin, 'npm'), [
+    '#!/bin/sh', 'case "$*" in',
+    '  "ci --offline --ignore-scripts --no-audit --no-fund"|"run test:version-truth") exit 0 ;;',
+    '  *) exit 91 ;;', 'esac', '',
+  ].join('\n'), { mode: 0o700 });
+  const put = (path, body) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), body);
+  };
+  const dir = 'tools/release-checks/', runner = 'tools/run-ci-locally.mjs';
+  const controls = dir + 'checks.test.mjs';
+  for (const path of [runner, ...['candidate-tree', 'observations', 'overlap', 'policy', 'registry', 'results'].map(f => dir + f + '.mjs')])
+    put(path, read('../../' + path));
+  put('package.json', '{"workspaces":[]}');
+  put('package-lock.json', '{"packages":{"":{}}}');
+  put('tools/npm-drift-check.mjs', 'process.exit(0);');
+  put(dir + 'SPEC.md', '| [M1](model) | S1 | rule | `example` |');
+  put(dir + 'cases.json', '{"attempts":["first"],"checks":["second"]}');
+  const commands = [...Array(18).fill('true'), 'node --test ' + controls,
+    'node tools/npm-drift-check.mjs', 'npm run test:version-truth'];
+  put('.github/workflows/ci.yml', commands.map(c => '      - run: ' + c).join('\n'));
+  put(dir + 'attempts.test.mjs', "import { test } from 'node:test'; test('first', () => { globalThis.flag = true; });");
+  const prefix = "import './attempts.test.mjs'; import { test } from 'node:test'; import assert from 'node:assert/strict'; test('S1 example', () => {});";
+  const run = (args, status, message, override = {}) => {
+    const r = spawnSync(process.execPath, [runner, ...args], {
+      cwd: root, encoding: 'utf8', timeout: 30_000,
+      env: { HOME: temp, TMPDIR: temp, PATH: env.PATH, ...override },
+    });
+    assert.ifError(r.error);
+    assert.equal(r.status, status, r.stdout + r.stderr);
+    assert.match(r.stdout + r.stderr, message);
+    return r.stdout + r.stderr;
+  };
+  for (const visible of [true, false]) {
+    put(controls, prefix + " test('second', () => assert.equal(Boolean(globalThis.flag), " + visible + "));");
+    git('add', '--', '.github', 'tools', 'package.json', 'package-lock.json');
+    if (visible) {
+      const other = join(temp, 'another-repository');
+      run(['--overlap'], 1, /Ambiguous Git environment/, { GIT_DIR: other });
+      run(['--overlap'], 1, /Ambiguous Git environment/, { GIT_WORK_TREE: other });
+      run(['--overlap'], 1, /Ambiguous Git environment/, { GIT_INDEX_FILE: other });
+    }
+    const serial = run([], visible ? 0 : 1, visible ? /21\/21 steps green/ : /20\/21 steps green/);
+    const parallel = run(['--overlap'], visible ? 0 : 1, visible ? /3 release tests passed/ : /No verified release test result/);
+    for (const summary of [serial, parallel]) {
+      if (visible) assert.doesNotMatch(summary, /reported test positions/);
+      else assert.match(summary, /reported test positions 3\b/);
+    }
+  }
+  put(controls, prefix);
+  git('add', '--', controls);
+  assert.match(run(['--overlap'], 1, /No verified release test result/), /test position unavailable/);
+
+  // Exercise the real copies in both directions. A serial reader must see
+  // a previous write even if Git ignores that path.
+  put('.gitignore', 'node_modules/\n');
+  const marker = 'node_modules/left-behind';
+  const write = "mkdirSync('node_modules', { recursive: true }); writeFileSync('" + marker + "', 'x');";
+  const imports = "import { existsSync, mkdirSync, writeFileSync } from 'node:fs';";
+  const absent = "assert.ok(!existsSync('" + marker + "'));";
+  commands[0] = 'node tools/prepare.mjs';
+  put('.github/workflows/ci.yml', commands.map(c => '      - run: ' + c).join('\n'));
+  for (const inSuite of [false, true]) {
+    put('tools/prepare.mjs', imports + (inSuite ? '' : write));
+    put(controls, prefix + imports + "test('second', () => { " + (inSuite ? write : absent) + " });");
+    put('tools/npm-drift-check.mjs', inSuite ? imports + "if (existsSync('" + marker + "')) process.exit(1);" : '');
+    git('add', '--', '.github', '.gitignore', 'tools');
+    run([], 1, /20\/21 steps green/);
+    rmSync(join(root, marker));
+    run(['--overlap'], 1, /prepared working copies differ/);
+  }
+});
+
+test('prepared copies reveal changes to ignored inputs', t => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-install-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dep = join(root, 'node_modules'), file = join(dep, 'index.js');
+  const candidate = { entries: Buffer.alloc(0) };
+  mkdirSync(dep);
+  writeFileSync(file, 'true');
+  const installed = installedInputs(root, candidate);
+  const check = () => installedInputs(root, candidate, installed);
+  assert.doesNotThrow(check);
+  writeFileSync(file, 'null');
+  assert.throws(check, /working copies differ/);
+  writeFileSync(file, 'true');
+  assert.doesNotThrow(check);
+  rmSync(file);
+  assert.throws(check, /working copies differ/);
+  symlinkSync('..', file);
+  assert.throws(check, /working copies differ/);
+  rmSync(file);
+  writeFileSync(file, 'true');
+  mkdirSync(join(dep, 'extra'));
+  assert.throws(check, /working copies differ/);
+});
+
+test('the battery requires a complete result from each child and credits only exact names', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ust-observations-'));
+  const put = (path, text) => writeFileSync(join(root, path), text);
+  try {
+    for (const dir of ['tools/release-checks', 'packages/ust-protocol', 'vectors'])
+      mkdirSync(join(root, dir), { recursive: true });
+    put('tools/vacuity-battery.mjs', read('../vacuity-battery.mjs'));
+    put('tools/release-checks/policy.mjs', read('policy.mjs'));
+    put('tools/mutations.mjs', `
+      export const MUTATIONS = Array.from({ length: 10 }, (_, id) => ({
+        id, file: 'subject', mustDetect: true,
+        observe: id ? ['conformance'] : ['conformance', 'byte-vectors'],
+      }));
+      export const applyMutation = ({ id }) => String(id);
+    `);
+    put('subject', 'original');
+    const checks = ['one-long', 'two', 'three', 'four', 'five', 'one', 'diagnostic',
+      ...Array.from({ length: 493 }, (_, i) => 'other-' + i)];
+    const records = checks.slice(0, 60).map(id => ({ id, conformance_check: id }));
+    put('tools/lockstep-registry.json', JSON.stringify({ records }));
+    put('vectors/conformance-checks.json', JSON.stringify({ checks }));
+    put('vectors/checker-byte-vectors.json', '{}');
+    put('packages/ust-protocol/conformance.mjs', `
+      import { readFileSync } from 'node:fs';
+      if (!process.argv.includes('--vacuity-report')) throw Error('missing report request');
+      console.log('    ✗ diagnostic');
+      const names = ['one-long', 'two', 'three', 'four', 'five', 'conditional'];
+      const report = { channel: 'conformance', pass: 495, fail: 6, executed: 501, names };
+      const mode = readFileSync('mode', 'utf8');
+      const id = mode === 'valid' ? 'valid' : readFileSync('subject', 'utf8');
+      if (id === '3') names.pop();
+      if (id !== '0') process.send(report);
+      if (id === '1') process.send(report);
+      process.exitCode = id === '2' ? 0 : 1;
+    `);
+    put('packages/ust-protocol/run-byte-vectors.mjs', `
+      process.send({ channel: 'byte-vectors', pass: 1, fail: 31, observed: 31 });
+      process.exitCode = 1;
+    `);
+    const run = mode => {
+      put('mode', mode);
+      const result = spawnSync(process.execPath, ['tools/vacuity-battery.mjs'], { cwd: root, encoding: 'utf8' });
+      assert.equal(readFileSync(join(root, 'subject'), 'utf8'), 'original');
+      return result;
+    };
+    const green = run('valid');
+    assert.equal(green.status, 0, green.stderr);
+    assert.match(green.stdout, /battery: 5\/60 registered checks PROVEN/);
+    assert.match(green.stdout, /non-vacuity: 5\/500 conformance checks/);
+    assert.match(green.stdout, /, 31 failed byte-suite assertion/);
+    assert.match(green.stdout, /1 additional failure name/);
+    const red = run('invalid');
+    assert.equal(red.status, 1);
+    // A second channel detected the first break. A missing result must still fail.
+    for (const id of [0, 1, 2, 3]) assert.ok(red.stderr.includes('[' + id + '] incomplete conformance evidence'));
+    assert.doesNotMatch(red.stdout, /PROVEN non-vacuous/);
+    records.at(-1).conformance_check = 'conditional';
+    put('tools/lockstep-registry.json', JSON.stringify({ records }));
+    const absent = run('valid');
+    assert.equal(absent.status, 1);
+    assert.match(absent.stderr, /registered check is missing from the original suite manifest/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

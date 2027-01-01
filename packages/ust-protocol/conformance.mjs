@@ -43,8 +43,8 @@ const atU = (doc, genesis, keylog, U, opts = {}) => {
   return P.verify({ ...doc, proof }, { genesis, keylog, ...nfe(genesis), substrateVerify: () => ({ final: true, time: U }), context: 'data', ...opts });
 };
 
-let pass = 0, fail = 0, note = 0; const fails = []; const executed = [];
-const check = (id, ok, d) => { executed.push(id); if (ok) pass++; else { fail++; fails.push(id + (d ? ' — ' + d : '')); } };   // round-28 P1-03 — record EVERY executed check id for the executed-manifest the lockstep gate consumes (not source-substring)
+let pass = 0, fail = 0, note = 0; const fails = []; const executed = []; const failedChecks = [];
+const check = (id, ok, d) => { executed.push(id); if (ok) pass++; else { fail++; failedChecks.push(id); fails.push(id + (d ? ' — ' + d : '')); } };   // round-28 P1-03 — record EVERY executed check id for the executed-manifest the lockstep gate consumes (not source-substring)
 const noted = (id, m) => { note++; };
 
 // #155 — the browser verifier, loaded once. It is the surface the `anchor-refusal` vectors are executed against:
@@ -3281,7 +3281,8 @@ console.log('\n═════════════════════�
     // byte-read shapes (dot + bracket `.from`, dot + computed `.byteLength`). It is NOT a proof — an alias (`const f = Buffer.from`),
     // helper indirection, or `new Uint8Array(arraylike)` can still evade a regex (GPT round-50 P1-03; a complete guarantee needs an
     // AST rule). The REAL proof that the doors are used is the BEHAVIORAL totality test below (hostile input → structured reject).
-    check('BYTE-DOOR LINT (heuristic, index + reference-checker): every DIRECT raw-byte read (dot/bracket Buffer|Uint8Array.from(<obj>), dot/computed caller .byteLength) is an allowlisted post-door/genuine form — a new one fails until routed through the door. NOT a proof (aliases/helpers/new-Uint8Array evade a regex; the behavioral totality test is the guarantee)' + (unaccounted.length ? ' — UNACCOUNTED: ' + unaccounted.join('; ') : ''), unaccounted.length === 0);
+    check('BYTE-DOOR LINT (heuristic, index + reference-checker): every DIRECT raw-byte read (dot/bracket Buffer|Uint8Array.from(<obj>), dot/computed caller .byteLength) is an allowlisted post-door/genuine form — a new one fails until routed through the door. NOT a proof (aliases/helpers/new-Uint8Array evade a regex; the behavioral totality test is the guarantee)',
+    unaccounted.length === 0, 'UNACCOUNTED: ' + unaccounted.join('; '));
     // round-50 P1-03/P1-02 — the BEHAVIORAL guarantee (syntax-independent): drive every raw-byte ENTRY with hostile inputs and
     // assert a STRUCTURED verdict, NEVER a host throw and NEVER acting on a forged/overridable measurement. This holds regardless
     // of HOW the bytes are read inside — it is the property the lint only approximates.
@@ -3305,11 +3306,13 @@ console.log('\n═════════════════════�
     const src = idxSrc + '\n' + refSrc;   // round-44 P1-01 — the gate scans BOTH the resolver surface AND the byte-adapter (verifyAuthorityBundle lives in reference-checker.mjs; the rev52 gate scanned only index.mjs and missed it)
     const SELECTORS = ['keylog', 'genesis', 'checkpoint', 'pinnedKeys', 'cadenceLog', 'recoveryKeys', 'genesisAuthority', 'pinnedPrior'];
     const coalesced = SELECTORS.filter((s) => new RegExp('Array\\.isArray\\(' + s + '\\)\\s*\\?\\s*' + s + '\\b|\\b' + s + '\\s*\\|\\|\\s*(\\{\\}|\\[\\])').test(src));   // round-44 P1-01 — ban BOTH `Array.isArray(X)?X:d` AND `X || {}` / `X || []` for authority selectors (both silently replace a present malformed selector with a default)
-    check('R43/R44 STRUCTURAL: no authority SELECTOR uses a coalesce (`Array.isArray(X)?X:d`, `X || {}`, `X || []`) — a present malformed selector is admitted, never silently emptied/defaulted' + (coalesced.length ? ' — FOUND: ' + coalesced.join(',') : ''), coalesced.length === 0);
+    check('R43/R44 STRUCTURAL: no authority SELECTOR uses a coalesce (`Array.isArray(X)?X:d`, `X || {}`, `X || []`) — a present malformed selector is admitted, never silently emptied/defaulted',
+    coalesced.length === 0, 'FOUND: ' + coalesced.join(','));
     const REGISTERED = new Set(['requirePerFrameValid', 'allowExperimentalAttested', 'acceptConsumerOverride', 'noForkConfirmed', 'corroborated', 'requireAuthoritative', 'requireAnchored', 'requireFreshKeylog', 'offline', 'requireVersion', 'requireIndependentAuthority']);   // requireVersion is a STRING version match, not a truthy grant — registered so the scan is exhaustive
     const found = new Set([...src.matchAll(/\b(require[A-Z][A-Za-z]+|allow[A-Z][A-Za-z]+|acceptConsumerOverride)\b/g)].map((m) => m[1]));
     const unregistered = [...found].filter((f) => !REGISTERED.has(f));
-    check('R43/R44 STRUCTURAL: every require*/allow*/acceptConsumerOverride security-policy boolean in index.mjs + reference-checker.mjs is REGISTERED (a new grant flag fails until admitted + adversarially probed)' + (unregistered.length ? ' — UNREGISTERED: ' + unregistered.join(',') : ''), unregistered.length === 0);
+    check('R43/R44 STRUCTURAL: every require*/allow*/acceptConsumerOverride security-policy boolean in index.mjs + reference-checker.mjs is REGISTERED (a new grant flag fails until admitted + adversarially probed)',
+    unregistered.length === 0, 'UNREGISTERED: ' + unregistered.join(','));
     check('R44 P0-01 verifyAuthorityBundle injects NO threshold DEFAULT — the adapter passes the consumer policy through (no `Number.isInteger(...) ? ... : 2` fallback that manufactures a quorum the sole-checker refuses)', !/uniqueness_threshold:\s*Number\.isInteger\([^)]*\)\s*\?[^:]*:\s*\d/.test(refSrc));
     check('R44 P1-01 verifyAuthorityCheckpointChain rejects a PRESENT malformed authority selector (genesisAuthority:false / recoveryKeys:0) → E-MALFORMED, never silently overridden or coalesced to {}', P.verifyAuthorityCheckpointChain([], { genesisAuthority: false }).error === 'E-MALFORMED' && P.verifyAuthorityCheckpointChain([], { recoveryKeys: 0 }).error === 'E-MALFORMED');
     const gK = kp('d1e2'.repeat(16)), T43 = { generated_at: '2026-07-20T01:00:00Z', valid_from: '2026-07-20T01:00:00Z', valid_to: '2026-08-20T01:00:00Z' };
@@ -3965,7 +3968,8 @@ console.log('\n═════════════════════�
   };
   const allFns = Object.keys(P).filter((k) => typeof P[k] === 'function');
   const unclassified = allFns.filter((k) => !(k in CLASS));
-  check('FROM-CODE PARTITION: every function export is classified surface|exempt (no silent drop — a new export fails until classified)' + (unclassified.length ? ' — UNCLASSIFIED: ' + unclassified.join(',') : ''), unclassified.length === 0);
+  check('FROM-CODE PARTITION: every function export is classified surface|exempt (no silent drop — a new export fails until classified)',
+    unclassified.length === 0, 'UNCLASSIFIED: ' + unclassified.join(','));
   const HOSTILE = () => new Proxy({}, { get() { throw new Error('HOSTILE_GET'); }, has() { throw new Error('H'); }, ownKeys() { throw new Error('H'); }, getOwnPropertyDescriptor() { throw new Error('H'); }, getPrototypeOf() { return Object.prototype; } });
   // round-51 (owner: "структурно невозможное повторение из-за неполного покрытия") — the totality sweep drove ONE hostile shape,
   // so a REVOKED Proxy (throws on `Array.isArray`/`instanceof` ITSELF) escaped admitArray/reducePackage. Drive a BATTERY of EVERY
@@ -3982,7 +3986,8 @@ console.log('\n═════════════════════�
   // MAY-THROW-exempt (that would let a real untrusted-input boundary escape the runtime-namespace net). The reverse — an EXEMPT
   // that is also total, so R47 harmlessly tests it — is fine. A surface drifting into the exemption fails HERE; no second hand-list.
   { const escaped = allFns.filter((n) => CLASS[n] === 'surface' && MAY_THROW_TOTALITY(n));
-    check('MAY_THROW ⊥ SURFACE: no R31 consumer-surface export is R47-roster MAY-THROW-exempt — a surface can never escape the runtime-namespace totality net via the exemption list (round-51 hand-list sweep: the two lists are locked in the load-bearing direction)' + (escaped.length ? ' — SURFACE EXEMPTED: ' + escaped.join(',') : ''), escaped.length === 0); }
+    check('MAY_THROW ⊥ SURFACE: no R31 consumer-surface export is R47-roster MAY-THROW-exempt — a surface can never escape the runtime-namespace totality net via the exemption list (round-51 hand-list sweep: the two lists are locked in the load-bearing direction)',
+    escaped.length === 0, 'SURFACE EXEMPTED: ' + escaped.join(',')); }
   // rev34 R1 (round-29 P1-01) — TOTALITY by a machine SIGNATURE REGISTRY, not `fn.length` + `{}`-fill. `fn.length` stops at
   //   the first DEFAULT parameter (resolveCadence.length === 1 though it takes 4 args → the 4th never tested), and `{}`-fill
   //   short-circuits many verifiers before they read the hostile position (verifyAnchor returns early on a malformed proof,
@@ -4022,7 +4027,8 @@ console.log('\n═════════════════════�
     checkAuthorityProofBytes: [oBytes, oBytes], combineSubstrates: [oArr], combineInclusion: [oArr], witnessNoFork: [oStr, oHash, netMock],
   };
   const sigMissing = surface.filter((k) => !(k in SIG));
-  check('FROM-CODE SIGNATURE REGISTRY: every consumer-surface export has a declared signature (real arity + a valid reachability fixture per position) — no surface export escapes the totality sweep, a new one fails until declared' + (sigMissing.length ? ' — MISSING: ' + sigMissing.join(',') : ''), sigMissing.length === 0);
+  check('FROM-CODE SIGNATURE REGISTRY: every consumer-surface export has a declared signature (real arity + a valid reachability fixture per position) — no surface export escapes the totality sweep, a new one fails until declared',
+    sigMissing.length === 0, 'MISSING: ' + sigMissing.join(','));
   let sweepAllOk = true; const sweepThrew = [];
   for (const name of surface) {
     const sig = SIG[name]; if (!sig) continue;
@@ -4033,7 +4039,8 @@ console.log('\n═════════════════════�
       }
     }
   }
-  check('FROM-CODE TOTALITY (hostile BATTERY): every consumer-surface export returns structured, never a host throw, on EACH escape shape (throwing-trap Proxy, REVOKED Proxy, throwing-index array-like) in any argument position — the fixture is exhaustive, so a new non-total path fails HERE (round-51)' + (sweepThrew.length ? ' — THREW: ' + [...new Set(sweepThrew)].join(',') : ''), sweepAllOk);
+  check('FROM-CODE TOTALITY (hostile BATTERY): every consumer-surface export returns structured, never a host throw, on EACH escape shape (throwing-trap Proxy, REVOKED Proxy, throwing-index array-like) in any argument position — the fixture is exhaustive, so a new non-total path fails HERE (round-51)',
+    sweepAllOk, 'THREW: ' + [...new Set(sweepThrew)].join(','));
   // rev34 R2 (round-29 P1-02) — the executed-check manifest is EVIDENCE, and evidence must be content-bound to its source
   //   (like a UST receipt to its state). The manifest carries the sha256 of conformance.mjs + index.mjs; the lockstep gate
   //   recomputes them and rejects a STALE manifest, so a disabled check with an un-regenerated manifest is caught at the
@@ -4388,4 +4395,8 @@ if (!fail) {
   const manifest = { source: { conformance: srcHash('./conformance.mjs'), index: srcHash('./index.mjs') }, checks: [...new Set(executed)].sort() };
   writeFileSync(new URL('../../vectors/conformance-checks.json', import.meta.url), JSON.stringify(manifest, null, 0) + '\n');
 }
-process.exit(fail ? 1 : 0);                                              // fail-closed for CI / `npm test`
+// The battery needs the exact names, even when a diagnostic pipe is slow.
+// Finish the ordinary output and the requested IPC message before exit.
+if (process.argv.includes('--vacuity-report'))
+  process.send({ channel: 'conformance', pass, fail, executed: executed.length, names: failedChecks });
+if (fail) process.exitCode = 1;

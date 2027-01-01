@@ -48,6 +48,9 @@ for (const l of lines) {
 const gates = steps.filter((s) => !/^npm (install|ci)\b/.test(s.cmd));
 if (gates.length < 20) { console.error(`✗ only ${gates.length} steps parsed from ci.yml — the parser has gone blind, refusing to report a pass`); process.exit(1); }
 
+const parallel = process.argv.includes('--overlap');
+if (parallel && process.argv.length !== 3) throw new Error('--overlap is for ordinary local CI only');
+
 // The release job captures the actual inputs of S18. Standalone CI and
 // dry runs execute the same commands without creating a release journal.
 const capture = process.argv.includes('--release');
@@ -58,21 +61,38 @@ const readers = new Map([
 if (capture && [...readers.keys()].some(cmd => gates.filter(s => s.cmd === cmd).length !== 1))
   throw new Error('Expected one delivery and one version check before release');
 const failed = [];
-for (const [i, s] of gates.entries()) {
-  process.stdout.write(`  [${String(i + 1).padStart(2)}/${gates.length}] ${s.name.slice(0, 78)}\r`);
-  const cmd = capture && readers.has(s.cmd)
-    ? s.cmd + readers.get(s.cmd) + ' --release-observations "$RUNNER_TEMP"' : s.cmd;
-  try { execSync(cmd, { cwd: new URL('..', import.meta.url).pathname, stdio: 'pipe' }); }
-  catch (e) {
-    failed.push({ s, status: e.status, out: (e.stdout?.toString() ?? '') + (e.stderr?.toString() ?? '') });
+async function execute(run) {
+  for (const [i, s] of gates.entries()) {
+    process.stdout.write(`  [${String(i + 1).padStart(2)}/${gates.length}] ${s.name.slice(0, 78)}\r`);
+    const cmd = capture && readers.has(s.cmd)
+      ? s.cmd + readers.get(s.cmd) + ' --release-observations "$RUNNER_TEMP"' : s.cmd;
+    const record = e => {
+      const tap = e.stdout?.toString() ?? '';
+      failed.push({ s, status: e.status, signal: e.signal, tap, out: tap + (e.stderr?.toString() ?? '') });
+    };
+    if (run) await run(i, cmd, record);
+    else {
+      try { execSync(cmd, { cwd: new URL('..', import.meta.url).pathname, stdio: 'pipe' }); }
+      catch (e) { record(e); }
+    }
   }
 }
+if (parallel) {
+  const { overlap } = await import('./release-checks/overlap.mjs');
+  await overlap(gates, YML, execute);
+} else await execute();
 process.stdout.write(' '.repeat(100) + '\r');
 
 console.log(`\n  local CI   ${gates.length - failed.length}/${gates.length} steps green   (enumerated from .github/workflows/ci.yml)`);
 for (const f of failed) {
   console.log(`\n  ✗ ${f.s.name}`);
   console.log(`    ${f.s.cmd}`);
+  if (f.s.cmd === 'node --test tools/release-checks/checks.test.mjs') {
+    try {
+      const { failureHint } = await import('./release-checks/overlap.mjs');
+      console.log('      ' + failureHint(f));
+    } catch { console.log('      Test position unavailable'); }
+  }
   for (const l of f.out.split('\n').filter((x) => /✗|FAIL|Error/.test(x)).slice(0, 4)) console.log('      ' + l.trim().slice(0, 150));
 }
 // Recovery finished the partial rc.68 publication on 2026-08-08. Today a dispatch

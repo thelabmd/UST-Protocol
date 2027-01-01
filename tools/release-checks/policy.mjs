@@ -339,3 +339,45 @@ export function failedObservation({ trace }) {
   return isDeepStrictEqual(trace, ['unavailable']) ||
     isDeepStrictEqual(trace, ['missing', 'unavailable']) ? 'unavailable' : 'conflict';
 }
+
+// S22. A count cannot distinguish two different executions of the same size.
+export function completeRun({ run, checkout, expected, report }) {
+  const text = s => typeof s === 'string' && s.trim().length > 0;
+  if (!text(run) || !text(checkout) || !Array.isArray(expected) || !expected.length ||
+      !expected.every(text) || new Set(expected).size !== expected.length) return false;
+  return report?.run === run && report.start === checkout && report.end === checkout &&
+    report.plan === expected.length && Array.isArray(report.passed) &&
+    report.passed.length === expected.length &&
+    expected.every((name, i) => report.passed[i] === name);
+}
+
+// S23. The exit status confirms an outcome. It cannot identify a failed check.
+export function observedFailures({ channel, status, reports }) {
+  if (!Array.isArray(reports) || reports.length !== 1) return null;
+  const r = reports[0];
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  if (!r || r.channel !== channel || !count(r.pass) || !count(r.fail) ||
+      !Number.isSafeInteger(r.pass + r.fail) || r.pass + r.fail === 0 ||
+      status !== (r.fail === 0 ? 0 : 1)) return null;
+  if (channel === 'conformance' && r.executed === r.pass + r.fail &&
+      Array.isArray(r.names) && r.names.length === r.fail &&
+      r.names.every(name => typeof name === 'string' && name.trim()))
+    return { failures: r.fail, names: r.names };
+  if (channel === 'byte-vectors' && r.observed === r.fail)
+    return { failures: r.fail, names: [] };
+  return null;
+}
+
+// S24. A hint for a command that has already failed. Never a verdict.
+export function reportedPositions({ expected, tap }) {
+  if (typeof tap !== 'string' || !Array.isArray(expected) ||
+      !expected.every(name => typeof name === 'string' && name.trim()) ||
+      new Set(expected).size !== expected.length) return [];
+  const found = new Set();
+  for (const [, number, label] of tap.matchAll(/^not ok ([1-9]\d*) - (.+)$/gm)) {
+    const n = Number(number);
+    if (n <= expected.length && expected[n - 1] === label) found.add(n);
+    if (found.size === 5) break;
+  }
+  return [...found];
+}

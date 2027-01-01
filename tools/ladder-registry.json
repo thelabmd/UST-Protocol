@@ -2684,6 +2684,30 @@
       "code": "tools/release-checks/policy.mjs :: releaseScope",
       "vector": "tools/release-checks/vectors.json :: seen-at-delivery",
       "test": "tools/release-checks/checks.test.mjs :: Check the grant against both gates. The workflow tests exercise S19 with the same final absence and different earlier checks, a failed last read, a lost reply and an eligible first send. S20 checks replacement of the archive and changes to the packed files before submission. S21 replays a contradictory tag and a failed lookup through the actual readers across runs."
+    },
+    {
+      "round": 293,
+      "math": "tools/release-checks/MODEL.md :: M22. What may run early?",
+      "spec": "tools/release-checks/SPEC.md :: S22. What may run early?",
+      "code": "tools/release-checks/policy.mjs :: completeRun",
+      "vector": "tools/release-checks/vectors.json :: equal-count",
+      "test": "tools/release-checks/checks.test.mjs :: Count only complete native outcomes. Reject another checkout, a repeat in place of a missing case and an attempt to overlap publication or recovery."
+    },
+    {
+      "round": 294,
+      "math": "tools/release-checks/MODEL.md :: M23. What did a failing process establish?",
+      "spec": "tools/release-checks/SPEC.md :: S23. What did a failing process establish?",
+      "code": "tools/release-checks/policy.mjs :: observedFailures",
+      "vector": "tools/release-checks/vectors.json :: lost-tail",
+      "test": "tools/release-checks/checks.test.mjs :: Reject incomplete observations even when a second suite detected the change. Credit only whole check names and retain the coverage bounds."
+    },
+    {
+      "round": 295,
+      "math": "tools/release-checks/MODEL.md :: M24. Where did the test command fail?",
+      "spec": "tools/release-checks/SPEC.md :: S24. Where did the test command fail?",
+      "code": "tools/release-checks/policy.mjs :: reportedPositions",
+      "vector": "tools/release-checks/vectors.json :: same-name-wrong-position",
+      "test": "tools/release-checks/checks.test.mjs :: A refusal can point to an exact name and position in the reviewed plan. Both local schedules refuse the same failing case, including when a diagnostic is unavailable."
     }
   ],
   "first_accounted_round": 76,

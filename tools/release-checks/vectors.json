@@ -1086,6 +1086,211 @@
     {
       "id": "unexpected-third-answer", "rule": "S21",
       "input": {"trace": ["missing", "unavailable", "reply"]}, "expected": "conflict"
+    },
+    {
+      "id": "one-execution", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","recover"]}},
+      "expected": true
+    },
+    {
+      "id": "missing-case", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 1,"passed": ["setup"]}},
+      "expected": false
+    },
+    {
+      "id": "equal-count", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","setup"]}},
+      "expected": false
+    },
+    {
+      "id": "changed-order", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 2,"passed": ["recover","setup"]}},
+      "expected": false
+    },
+    {
+      "id": "extra-case", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 3,"passed": ["setup","recover","again"]}},
+      "expected": false
+    },
+    {
+      "id": "wrong-plan", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 1,"passed": ["setup","recover"]}},
+      "expected": false
+    },
+    {
+      "id": "earlier-run", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "prior","start": "x","end": "x","plan": 2,"passed": ["setup","recover"]}},
+      "expected": false
+    },
+    {
+      "id": "other-revision", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "y","end": "y","plan": 2,"passed": ["setup","recover"]}},
+      "expected": false
+    },
+    {
+      "id": "dirty-output", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "y","plan": 2,"passed": ["setup","recover"]}},
+      "expected": false
+    },
+    {
+      "id": "no-plan", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": null,"passed": ["setup","recover"]}},
+      "expected": false
+    },
+    {
+      "id": "empty-roster", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": [],"report": {"run": "now","start": "x","end": "x","plan": 0,"passed": []}},
+      "expected": false
+    },
+    {
+      "id": "repeated-name", "rule": "S22",
+      "input": {"run": "now","checkout": "x","expected": ["setup","setup"],"report": {"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","setup"]}},
+      "expected": false
+    },
+    {
+      "id": "named-failures", "rule": "S23",
+      "input": {"channel":"conformance","status":1,"reports":[{"channel":"conformance","pass":2,"fail":2,"executed":4,"names":["case","case-long"]}]},
+      "expected": {"failures":2,"names":["case","case-long"]}
+    },
+    {
+      "id": "clean-observation", "rule": "S23",
+      "input": {"channel":"conformance","status":0,"reports":[{"channel":"conformance","pass":2,"fail":0,"executed":2,"names":[]}]},
+      "expected": {"failures":0,"names":[]}
+    },
+    {
+      "id": "limited-display", "rule": "S23",
+      "input": {"channel":"byte-vectors","status":1,"reports":[{"channel":"byte-vectors","pass":116,"fail":31,"observed":31}]},
+      "expected": {"failures":31,"names":[]}
+    },
+    {
+      "id": "lost-tail", "rule": "S23",
+      "input": {"channel":"conformance","status":1,"reports":[{"channel":"conformance","pass":2,"fail":2,"executed":4,"names":["case"]}]},
+      "expected": null
+    },
+    {
+      "id": "no-observation", "rule": "S23",
+      "input": {"channel":"conformance","status":1,"reports":[]},
+      "expected": null
+    },
+    {
+      "id": "two-observations", "rule": "S23",
+      "input": {"channel":"conformance","status":1,"reports":[{"channel":"conformance","pass":2,"fail":2,"executed":4,"names":["case","case-long"]},{"channel":"conformance","pass":2,"fail":2,"executed":4,"names":["case","case-long"]}]},
+      "expected": null
+    },
+    {
+      "id": "wrong-suite", "rule": "S23",
+      "input": {"channel":"byte-vectors","status":1,"reports":[{"channel":"conformance","pass":2,"fail":2,"executed":4,"names":["case","case-long"]}]},
+      "expected": null
+    },
+    {
+      "id": "foreign-suite", "rule": "S23",
+      "input": {"channel":"other","status":1,"reports":[{"channel":"other","pass":116,"fail":31,"observed":31}]},
+      "expected": null
+    },
+    {
+      "id": "wrong-exit", "rule": "S23",
+      "input": {"channel":"conformance","status":0,"reports":[{"channel":"conformance","pass":2,"fail":2,"executed":4,"names":["case","case-long"]}]},
+      "expected": null
+    },
+    {
+      "id": "failure-without-names", "rule": "S23",
+      "input": {"channel":"conformance","status":1,"reports":[{"channel":"conformance","pass":2,"fail":0,"executed":2,"names":[]}]},
+      "expected": null
+    },
+    {
+      "id": "no-termination", "rule": "S23",
+      "input": {"channel":"conformance","status":null,"reports":[{"channel":"conformance","pass":2,"fail":2,"executed":4,"names":["case","case-long"]}]},
+      "expected": null
+    },
+    {
+      "id": "wrong-total", "rule": "S23",
+      "input": {"channel":"conformance","status":1,"reports":[{"channel":"conformance","pass":2,"fail":2,"executed":3,"names":["case","case-long"]}]},
+      "expected": null
+    },
+    {
+      "id": "empty-observation", "rule": "S23",
+      "input": {"channel":"conformance","status":0,"reports":[{"channel":"conformance","pass":0,"fail":0,"executed":0,"names":[]}]},
+      "expected": null
+    },
+    {
+      "id": "empty-label", "rule": "S23",
+      "input": {"channel":"conformance","status":1,"reports":[{"channel":"conformance","pass":2,"fail":2,"executed":4,"names":["case"," "]}]},
+      "expected": null
+    },
+    {
+      "id": "negative-evidence", "rule": "S23",
+      "input": {"channel":"byte-vectors","status":1,"reports":[{"channel":"byte-vectors","pass":116,"fail":-1,"observed":-1}]},
+      "expected": null
+    },
+    {
+      "id": "partial-display", "rule": "S23",
+      "input": {"channel":"byte-vectors","status":1,"reports":[{"channel":"byte-vectors","pass":116,"fail":31,"observed":12}]},
+      "expected": null
+    },
+    {
+      "id": "nonintegral-observation", "rule": "S23",
+      "input": {"channel":"byte-vectors","status":1,"reports":[{"channel":"byte-vectors","pass":0.1,"fail":31,"observed":31}]},
+      "expected": null
+    },
+    {
+      "id": "first-position", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"not ok 1 - one\nok 2 - two\n"},
+      "expected": [1]
+    },
+    {
+      "id": "same-name-wrong-position", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"not ok 1 - two"},
+      "expected": []
+    },
+    {
+      "id": "unknown-position", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"not ok 3 - two"},
+      "expected": []
+    },
+    {
+      "id": "prefix-label", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"not ok 1 - one-more"},
+      "expected": []
+    },
+    {
+      "id": "prefixed-diagnostic", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"# not ok 1 - one\n    not ok 2 - two"},
+      "expected": []
+    },
+    {
+      "id": "duplicate-label", "rule": "S24",
+      "input": {"expected":["one","one"],"tap":"not ok 2 - one"},
+      "expected": []
+    },
+    {
+      "id": "no-output", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":null},
+      "expected": []
+    },
+    {
+      "id": "malformed-position", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"not ok 0 - one\nnot ok 01 - one"},
+      "expected": []
+    },
+    {
+      "id": "repeated-diagnostic", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"not ok 2 - two\r\nnot ok 2 - two\r\nnot ok 1 - one\r\n"},
+      "expected": [2,1]
+    },
+    {
+      "id": "unknown-inventory", "rule": "S24",
+      "input": {"expected":null,"tap":"not ok 3 - two"},
+      "expected": []
+    },
+    {
+      "id": "bounded-diagnostic", "rule": "S24",
+      "input": {"expected":["a","b","c","d","e","f"],"tap":"not ok 1 - a\nnot ok 2 - b\nnot ok 3 - c\nnot ok 4 - d\nnot ok 5 - e\nnot ok 6 - f"},
+      "expected": [1,2,3,4,5]
+    },
+    {
+      "id": "only-success-lines", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"ok 1 - one\nok 2 - two"},
+      "expected": []
     }
   ],
   "verdictCases": [

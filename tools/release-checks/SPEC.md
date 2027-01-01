@@ -328,6 +328,77 @@ The same rule applies in both gates, during planning and at the final read. A la
 dispatch still requires the complete S18 checks. Successful observations continue
 through S8.
 
+## S22. What may run early?
+
+The optional local command `npm run ci:local -- --overlap` checks the staged
+candidate. It must refuse other flags, incomplete history, unstaged changes,
+untracked inputs and ambiguous command selection. Before copying anything,
+compare the repository, working tree, index, object directory and revision
+resolved by Git in the command environment with a clean Git lookup. Repeat
+this comparison in the copies. Ordinary CI, release,
+dry-run and recovery keep their existing execution order.
+
+Use two temporary checkouts of the same commit and index. In each, install
+the lockfile offline with lifecycle scripts disabled. The two copies must not need
+an install hook or a workspace build. Refuse an unavailable dependency, a declared
+install script, a non-regular input or a path hidden from ordinary Git comparison.
+In the new copies only, compare the directory layout, permissions, installed
+file contents and local link targets outside the index. Both copies must
+match after installation, at the join and at completion. Refuse extra files
+outside the installation, links escaping the copy and special files. Do not
+copy or enumerate the caller's ignored files.
+
+Run the exact release test file once with Node's native test runner
+in one checkout. Run all preceding commands in order in the other. Wait
+for the test process and check both trees before continuing in that order.
+An unverified test result or a changed checkout stops the sequence here.
+Never accept a report from disk, another invocation or another checkout.
+
+Compare the native terminal events in order with the [reviewed scenario
+names](cases.json) and the vector names in the evidence table below. Require
+one top-level plan. Ordinary full runs also check the observed order against
+these names so a missing test cannot silently leave the list out of date.
+A developer's explicit `--test-name-pattern` can select a nonempty subset for
+diagnosis. The overlap command never selects a subset. For its terminal events
+a duplicate, omission, unexpected name, skip, todo, nested
+case, error or abnormal exit fails the run. Check the original candidate and
+both temporary checkouts again before reporting success. These checks cover
+the tracked inputs at the boundaries. They assume an isolated working area
+and cannot detect a change that is made and undone between observations.
+
+## S23. What did a failing process establish?
+
+For each required observation, start a fresh Node child of the vacuity
+battery with `--vacuity-report` and a dedicated IPC channel. Wait for close.
+A signal, child error, missing or repeated report, wrong suite, empty run,
+invalid count, or disagreement with the exit status fails the battery.
+Keep the ordinary command's diagnostics separate and let them drain on exit.
+
+The conformance report supplies the number of executed assertions and the
+ordered names of the failures. Require the number executed to equal the sum
+of successes and failures. Compare whole names with the registry and the
+suite manifest. Each registered name must occur in the unmodified manifest.
+Report any additional failures reached only under mutation separately and
+give them no coverage credit. Keep diagnostics out of the name on failure.
+An independent refusal of the in-process registry check invalidates the
+run even if a different check failed as expected. The byte suite reports the length of its failure list
+before any limit on printed examples. Keep the existing required detections,
+coverage floors and maximum of 55 unreached registered checks.
+
+## S24. Where did the test command fail?
+
+After the local mirror has refused the release test command, show the
+process outcome when available. For both schedules, use the diagnostic TAP
+stream only to locate top-level `not ok` lines against the reviewed list.
+Require the one-based number and exact name to agree. Ignore nested output,
+duplicates, mismatches and invalid positions. List up to five positions
+without echoing the diagnostic text. If the inventory is ambiguous or no
+entry matches, say that the position is unavailable.
+
+The positions follow the order in S22. Read the attempt names first,
+then the fixed examples in evidence-table order, then the remaining check
+names. Text has no part in accepting a result or authorizing recovery.
+
 ## Evidence
 
 | Model | Rule | Implementation in [policy.mjs](policy.mjs) | Fixed examples in [vectors.json](vectors.json) |
@@ -353,6 +424,9 @@ through S8.
 | [M19](MODEL.md#m19-what-survives-a-stopped-runner) | S19 | `retainedEvidence` | `pending-before-stop`, `observed-before-stop`, `unrecorded-preflight`, `read-failed-safely`, `read-failure-unconfirmed`, `checked-before-cancellation`, `read-cancelled`, `reply-lost`, `confirmed-submission`, `send-without-check`, `no-live-preflight`, `unrecognised-state` |
 | [M20](MODEL.md#m20-which-bytes-can-be-sent) | S20 | `payloadMatches` | `checked-archive`, `other-tarball`, `changed-entry`, `missing-entry`, `no-manifest`, `outside-tarball` |
 | [M21](MODEL.md#m21-what-survives-a-failed-lookup) | S21 | `failedObservation` | `exact-unavailable`, `catalogue-unavailable`, `exact-before-outage`, `tag-without-entry`, `rejected-exact`, `unreported-read`, `unfinished-read`, `unexpected-third-answer` |
+| [M22](MODEL.md#m22-what-may-run-early) | S22 | `completeRun` | `one-execution`, `missing-case`, `equal-count`, `changed-order`, `extra-case`, `wrong-plan`, `earlier-run`, `other-revision`, `dirty-output`, `no-plan`, `empty-roster`, `repeated-name` |
+| [M23](MODEL.md#m23-what-did-a-failing-process-establish) | S23 | `observedFailures` | `named-failures`, `clean-observation`, `limited-display`, `lost-tail`, `no-observation`, `two-observations`, `wrong-suite`, `foreign-suite`, `wrong-exit`, `failure-without-names`, `no-termination`, `wrong-total`, `empty-observation`, `empty-label`, `negative-evidence`, `partial-display`, `nonintegral-observation` |
+| [M24](MODEL.md#m24-where-did-the-test-command-fail) | S24 | `reportedPositions` | `first-position`, `same-name-wrong-position`, `unknown-position`, `prefix-label`, `prefixed-diagnostic`, `duplicate-label`, `no-output`, `malformed-position`, `repeated-diagnostic`, `unknown-inventory`, `bounded-diagnostic`, `only-success-lines` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

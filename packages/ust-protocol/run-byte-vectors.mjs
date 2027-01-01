@@ -37,5 +37,8 @@ for (const c of manifest.security_conditions) for (const nv of c.negative_vector
 }
 
 console.log('\n  checker byte-vectors + coverage manifest (' + suite.reference_checker + ')   PASS ' + pass + '   FAIL ' + fail);
-if (fails.length) { fails.slice(0, 12).forEach((f) => console.log('    ✗ ' + f)); process.exit(1); }
-console.log('  ✓ language-neutral byte corpus holds; every security condition has a present negative vector (criterion 8)');
+if (fails.length) { fails.slice(0, 12).forEach((f) => console.log('    ✗ ' + f)); process.exitCode = 1; }
+else console.log('  ✓ language-neutral byte corpus holds; every security condition has a present negative vector (criterion 8)');
+// The display is limited to 12 examples. Report every failed assertion.
+if (process.argv.includes('--vacuity-report'))
+  process.send({ channel: 'byte-vectors', pass, fail, observed: fails.length });

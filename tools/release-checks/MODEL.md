@@ -318,3 +318,113 @@ absence. In the latter case only failure of the second lookup remains, since two
 confirmed absences complete the observation. Any other failed trace loses proof of
 remaining unseen. In particular `(R, F)` and `(M, R)` both exclude a first send.
 Membership in `K` gives no permission to send. M18 and M19 still apply.
+
+## M22. What may run early?
+
+Write the ordinary CI sequence as `P · T · Q`. Here `T` is the complete offline
+test of the release controls. In [#193](https://github.com/thelabmd/UST-Protocol/issues/193)
+the same two names passed in separate processes although the second test
+failed in the original process. The first test had left a value in memory
+that the second test checked. A complete list of names cannot establish
+independence between tests. Keep `T` in one process, in order.
+
+Let `x` identify a commit and the full set of staged paths, modes and objects.
+The stage matters because two proposed changes can have the same parent.
+Let `r` identify one invocation. Let `E` be the nonempty ordered sequence of
+distinct tests required by the reviewed scenarios and the fixed examples.
+All commands must resolve their repository from their own working directory.
+Otherwise a gate can read another revision even while the files in the two
+observed checkouts still match. An observation of `T` is usable only if
+
+    invocation = r
+    starting checkout = finishing checkout = x
+    successful cases = E in order
+    planned count = length(E)
+
+and the command completes normally with no failures, skips or unfinished
+work. A repeated name in place of a missing one preserves the count. A stale
+result can preserve even the whole sequence.
+
+The expensive part of `P` deliberately mutates files and restores them.
+In a shared checkout, reading a file during that interval is observably
+different from reading it after restoration. In independent checkouts of
+`x`, those writes are invisible to `T`. The latter uses its own temporary
+registries, histories and publisher processes. With the same locked install,
+no shared writable inputs and no changes left behind, these two branches can
+overlap. The observation of the public registry in `Q` still follows both.
+
+Git alone cannot witness that independence. Let `I` be the set of paths,
+modes, installed bytes and local link targets outside the index of a new
+copy, excluding Git's own metadata. Require the same `I` for both copies
+after installation, at the join and at completion. A marker under
+`node_modules` written by `P` changed the result of `T` in a serial control.
+The same happened from `T` to `Q`. Checking only the commit and index let
+both failures disappear when the two copies were used.
+
+Sequential elapsed time is approximately `p + t + q`. Overlap can reduce it
+to `max(p, t) + q` plus preparation and contention. It cannot remove the
+work of either branch. Compare total processor time separately. The argument
+does not apply if a test starts consuming a side effect of another command.
+
+## M23. What did a failing process establish?
+
+The first paired run of the optional schedule in
+[#193](https://github.com/thelabmd/UST-Protocol/issues/193) passed all 249
+release tests on both Node versions. One run still stopped at the vacuity
+battery. Its original failure detail was unavailable.
+
+A separate control found a reproducible loss. The suite announced 102
+failures. An ordinary reader received 72 lines in one run. With a delayed
+reader only 44 arrived. The process exited with status 1 every time.
+Recovering a complete list from the status and a prefix is impossible.
+A second suite deliberately prints at most 12 examples, even when more
+assertions fail.
+
+For a child invoked on one deliberate change, let `p` and `f` count passed
+and failed assertions. A usable observation requires exactly one report
+from that child, on its own channel, and normal termination. Require
+
+    p, f are nonnegative integers
+    p + f > 0
+    status = 0 if f = 0, otherwise status = 1
+    number of reported failures = f
+
+For conformance, every failed invocation must supply its check name.
+A registered check is reached if its exact name occurs in at least one
+such list. Repeated invocations do not create more registered checks.
+A name must identify the same assertion when it passes and when it fails.
+In the first structured trial, adding an unclassified export changed one
+name by appending the export itself. The live registry then reported that
+the original assertion was missing. A substring search had hidden the
+disagreement. Reserve variable details for the diagnostic field.
+
+The original suite manifest is the set of names reached on a successful
+unmodified run. We initially required every failure to belong to that set.
+One mutation took two conditional branches that the original inputs never
+reached. Both extra assertions failed. Their names belong in the report.
+Only the intersection with the original set measures coverage of that set.
+
+The byte suite also checks relationships and coverage. Its failure count
+measures assertions and cannot establish a count of distinct vectors.
+
+A missing observation is a third outcome. It cannot establish that a
+suite detected a change or that the suite was silent. Reject the battery
+even if another observation detected the change.
+
+## M24. Where did the test command fail?
+
+In the second comparison for [#193](https://github.com/thelabmd/UST-Protocol/issues/193)
+the ordinary mirror refused the release test command on both Node versions.
+Running the same test file again passed. The retained summary could identify
+the command but could not establish which test had failed. In a separate
+control, failing the first or the second test left the same summary.
+
+Let `E` be the reviewed sequence from M22. After a refusal, a diagnostic
+line may suggest a position `i` only if its number is in range and its
+entire label equals `E[i]`. Positions start at one. Without a matching
+observation the location is unknown. A process can exit before naming a
+test, and a partial stream may omit further failures.
+
+The decision precedes this comparison. With or without a matching line,
+the result stays refused. A text stream cannot establish completeness,
+correctness, or permission to continue.

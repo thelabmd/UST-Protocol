@@ -32,7 +32,8 @@
 //   (c) proving a check NOTICES a break says nothing about whether it checks the RIGHT property. That direction is
 //       not gate-able and belongs to independent review and a second implementation.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { execSync } from 'node:child_process';
+import { fork } from 'node:child_process';
+import { observedFailures } from './release-checks/policy.mjs';
 import { fileURLToPath } from 'node:url';
 import { MUTATIONS, applyMutation } from './mutations.mjs';
 
@@ -59,8 +60,8 @@ const PINNED_UNPROVEN = 55;
 
 const failures = [];
 const caught = new Set();
-const reachedOutputs = [];      // every mutant's conformance output, for suite-level coverage below
-let corpusEvidence = 0;                       // byte-vectors that detected a broken TCB — a claim about the CORPUS, not the registry
+const reached = new Set();     // exact names across all conformance reports
+let corpusEvidence = 0;                       // maximum number of failed byte-suite assertions for one mutation
 
 for (const m of MUTANTS) {
   const path = root + m.file;
@@ -73,7 +74,7 @@ for (const m of MUTANTS) {
   }
 
   // Observation channels. `conformance` names the registered checks that noticed; `byte-vectors` is the TCB's own
-  // language-neutral corpus, whose evidence is a vector count, not a registry id — the only way to reach the reference
+  // language-neutral corpus, whose evidence is an assertion count, not a registry id — the only way to reach the reference
   // checker at all. Neither suite writes a committed artifact on a red run, but both are protected anyway: this gate
   // must never be the reason a committed file changes.
   const channels = m.observe;
@@ -81,26 +82,40 @@ for (const m of MUTANTS) {
   const mfBackup = readFileSync(mfPath);
   const bvPath = root + 'vectors/checker-byte-vectors.json';
   const bvBackup = readFileSync(bvPath);
-  const run = (cmd) => {
-    try { return { out: execSync(cmd, { cwd: root, encoding: 'utf8', stdio: 'pipe' }), green: true }; }
-    catch (e) { return { out: (e.stdout || '') + (e.stderr || ''), green: false }; }
-  };
+  // A diagnostic stream can be cut short on exit. Accept one structured
+  // result from this child only after its status is known (M23 / S23).
+  const run = (channel, file) => new Promise(resolve => {
+    const reports = [];
+    let error = false;
+    const child = fork('packages/ust-protocol/' + file, ['--vacuity-report'], {
+      cwd: root, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    });
+    child.on('message', data => reports.push(data));
+    child.on('error', () => { error = true; });
+    child.once('close', (status, signal) => {
+      const result = !error && !signal && observedFailures({ channel, status, reports });
+      if (!result) failures.push(`[${m.id}] incomplete ${channel} evidence (status ${status}, signal ${signal}, ${reports.length} reports)`);
+      resolve(result);
+    });
+  });
 
-  let confOut = '', vectorHits = 0, stayedGreen = [];
+  let confNames = new Set(), byteFailures = 0, stayedGreen = [];
   try {
     writeFileSync(path, mutated);
     if (channels.includes('conformance')) {
-      const r = run('node packages/ust-protocol/conformance.mjs');
-      confOut = r.out; if (r.green) stayedGreen.push('conformance');
+      const r = await run('conformance', 'conformance.mjs');
+      if (r) confNames = new Set(r.names);
+      if (r?.failures === 0) stayedGreen.push('conformance');
     }
     if (channels.includes('byte-vectors')) {
-      const r = run('node packages/ust-protocol/run-byte-vectors.mjs');
-      vectorHits = (r.out.match(/✗/g) || []).length; if (r.green) stayedGreen.push('byte-vectors');
+      const r = await run('byte-vectors', 'run-byte-vectors.mjs');
+      if (r) byteFailures = r.failures;
+      if (r?.failures === 0) stayedGreen.push('byte-vectors');
     }
   } finally { writeFileSync(path, backup); writeFileSync(mfPath, mfBackup); writeFileSync(bvPath, bvBackup); }
 
-  const hit = REG.filter((r) => r.conformance_check && confOut.includes(r.conformance_check));
-  const detected = hit.length > 0 || vectorHits > 0;
+  const hit = REG.filter((r) => r.conformance_check && confNames.has(r.conformance_check));
+  const detected = hit.length > 0 || byteFailures > 0;
 
   // A channel staying green is NOT a failure by itself — the suites cover different things on purpose. `tcb-stops-refusing`
   // proved that empirically at rev87: breaking the reference checker's refusal seam left `conformance.mjs` fully green
@@ -114,9 +129,9 @@ for (const m of MUTANTS) {
   if (!detected && !m.mustDetect)
     console.log(`    note: no registered check noticed it — harvest only; its own gate covers it (drift-guards)`);
   for (const r of hit) caught.add(r.id);
-  reachedOutputs.push(confOut);
-  corpusEvidence = Math.max(corpusEvidence, vectorHits);
-  const bv = channels.includes('byte-vectors') ? `, ${vectorHits} byte-vector(s)` : '';
+  for (const name of confNames) reached.add(name);
+  corpusEvidence = Math.max(corpusEvidence, byteFailures);
+  const bv = channels.includes('byte-vectors') ? `, ${byteFailures} failed byte-suite assertion(s)` : '';
   console.log(`  mutant ${m.id}: ${hit.length} registered check(s)${bv} detected the break`);
 }
 
@@ -139,7 +154,13 @@ const suiteIds = (() => { try { return JSON.parse(readFileSync(root + 'vectors/c
 if (suiteIds.length < 500) { console.error(`  ✗ the executed manifest holds ${suiteIds.length} check(s) — under the floor of 500, so every ratio below is computed over a set that is not there`); process.exit(1); }
 if (REG.length < 50) { console.error(`  ✗ the lockstep registry holds ${REG.length} record(s) — under the floor of 50, so "N of M proven" is a ratio over nothing`); process.exit(1); }
 if (MUTANTS.length < 10) { console.error(`  ✗ only ${MUTANTS.length} mutation(s) carry an observe channel — under the floor of 10, so this battery attacks almost nothing`); process.exit(1); }
-const suiteReached = suiteIds.filter((id) => reachedOutputs.some((o) => o.includes(id)));
+const declared = new Set(suiteIds);
+if (REG.some(r => !declared.has(r.conformance_check)))
+  failures.push('a registered check is missing from the original suite manifest');
+// A mutation can enter a branch the original corpus never reached.
+const extra = [...reached].filter(name => !declared.has(name));
+if (extra.length) console.log(`  ${extra.length} additional failure name(s) outside the original suite, excluded from coverage`);
+const suiteReached = suiteIds.filter((id) => reached.has(id));
 if (suiteIds.length) console.log(`  suite-level non-vacuity: ${suiteReached.length}/${suiteIds.length} conformance checks are reached by at least one mutant `
   + `(${suiteIds.length - suiteReached.length} unassessed — a BOUND on what this battery can speak for, NOT a claim they are vacuous)`);
 const unproven = REG.filter((r) => !caught.has(r.id));
@@ -148,12 +169,12 @@ if (unproven.length > PINNED_UNPROVEN)
 
 if (failures.length) {
   console.error(`✗ vacuity battery FAILED:`);
-  for (const f of failures) console.error('   • ' + f);
-  process.exit(1);
+  for (const f of failures) console.error('  ✗ ' + f);
+  process.exitCode = 1;
+} else {
+  console.log(`✓ vacuity battery: ${caught.size}/${REG.length} registered checks PROVEN non-vacuous by ${MUTANTS.length} mutant(s) — they detected a real break`);
+  if (corpusEvidence > 0)
+    console.log(`  byte-suite evidence: up to ${corpusEvidence} assertions detected one deliberate break (including coverage checks)`);
+  console.log(`  UNPROVEN residual: ${unproven.length} (pinned ≤ ${PINNED_UNPROVEN}) — reached by no mutant yet, so NOT shown to be meaningful. This is a bound, not a clean bill:`);
+  for (const r of unproven) console.log(`    ${r.id}`);
 }
-
-console.log(`✓ vacuity battery: ${caught.size}/${REG.length} registered checks PROVEN non-vacuous by ${MUTANTS.length} mutant(s) — they detected a real break`);
-if (corpusEvidence > 0)
-  console.log(`  byte-vector corpus: PROVEN non-vacuous — ${corpusEvidence} vector(s) detect a broken refusal inside the reference checker (the normative TCB, which no registry-observed mutant reaches)`);
-console.log(`  UNPROVEN residual: ${unproven.length} (pinned ≤ ${PINNED_UNPROVEN}) — reached by no mutant yet, so NOT shown to be meaningful. This is a bound, not a clean bill:`);
-for (const r of unproven) console.log(`    ${r.id}`);

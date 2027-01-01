@@ -943,6 +943,18 @@
       "round": 292,
       "issue": 189,
       "content_hash": "sha256:19785506164788da95674e2e3f26eb707f55e32c700f287c9f7554ced19f8c5d"
+    },
+    {
+      "round": 293,
+      "no_recap": "Round 293 implements the local CI comparison in #193. The audit is still open, including its separate assessment of the evidence required at issue closure."
+    },
+    {
+      "round": 294,
+      "no_recap": "Round 294 corrects evidence collection in the vacuity battery while #193 remains open. This control is part of the acceptance comparison and does not conclude the audit."
+    },
+    {
+      "round": 295,
+      "no_recap": "Round 295 preserves a diagnostic for a refused local test command during #193. The comparison and adoption decision still belong to the open audit."
     }
   ]
 }
