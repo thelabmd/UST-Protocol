@@ -379,6 +379,10 @@
    "closed_at": "2026-09-03T13:09:54Z",
    "title": "A universal vocabulary for capability state, and SUPPORT.md as the protocol's rendered report rather than a page about o"
   },
+  "188": {
+   "closed_at": "2027-01-01T06:38:47Z",
+   "title": "Reproducible installs — reconcile workspace dependencies with the lockfile"
+  },
   "189": {
    "closed_at": "2026-12-31T05:46:31Z",
    "title": "npm release checks — a declared hold can still report full parity"

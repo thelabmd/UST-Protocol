@@ -915,7 +915,8 @@
     },
     {
       "round": 286,
-      "no_recap": "Round 286 follows the lockfile control in #188. The issue stays open for verification and the closing report with its signed diary entry."
+      "issue": 188,
+      "no_recap": "The Incident Report for #188 covers rounds 282 and 286. No contemporaneous diary entry could be verified, so none was reconstructed from the results. https://github.com/thelabmd/UST-Protocol/issues/188#issuecomment-8274979138"
     },
     {
       "round": 287,
