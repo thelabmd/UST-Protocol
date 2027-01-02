@@ -7,11 +7,10 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { installedInputs, materialize, requireSame, snapshot } from './candidate-tree.mjs';
-import { completeRun, reportedPositions } from './policy.mjs';
+import { completeRun, releaseTestCommand as command, reportedPositions } from './policy.mjs';
 
 const exercise = promisify(execFile), ordinary = promisify(exec);
-const suite = 'tools/release-checks/checks.test.mjs';
-const command = 'node --test ' + suite;
+const suite = 'tools/release-checks/suite.mjs';
 
 export function boundary(commands) {
   function only(cmd) {

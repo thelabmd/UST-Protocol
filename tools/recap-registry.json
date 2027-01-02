@@ -955,6 +955,10 @@
     {
       "round": 295,
       "no_recap": "Round 295 preserves a diagnostic for a refused local test command during #193. The comparison and adoption decision still belong to the open audit."
+    },
+    {
+      "round": 296,
+      "no_recap": "Round 296 corrects release test evidence during the open #193 audit. The comparison and adoption decision remain open."
     }
   ]
 }

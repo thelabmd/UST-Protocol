@@ -1089,62 +1089,67 @@
     },
     {
       "id": "one-execution", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","recover"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","recover"]}},
       "expected": true
     },
     {
       "id": "missing-case", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 1,"passed": ["setup"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": 1,"passed": ["setup"]}},
       "expected": false
     },
     {
       "id": "equal-count", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","setup"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","setup"]}},
       "expected": false
     },
     {
       "id": "changed-order", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 2,"passed": ["recover","setup"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": 2,"passed": ["recover","setup"]}},
       "expected": false
     },
     {
       "id": "extra-case", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 3,"passed": ["setup","recover","again"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": 3,"passed": ["setup","recover","again"]}},
       "expected": false
     },
     {
       "id": "wrong-plan", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": 1,"passed": ["setup","recover"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": 1,"passed": ["setup","recover"]}},
       "expected": false
     },
     {
       "id": "earlier-run", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "prior","start": "x","end": "x","plan": 2,"passed": ["setup","recover"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "prior","start": "x","end": "x","plan": 2,"passed": ["setup","recover"]}},
       "expected": false
     },
     {
       "id": "other-revision", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "y","end": "y","plan": 2,"passed": ["setup","recover"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "y","end": "y","plan": 2,"passed": ["setup","recover"]}},
       "expected": false
     },
     {
       "id": "dirty-output", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "y","plan": 2,"passed": ["setup","recover"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "y","plan": 2,"passed": ["setup","recover"]}},
       "expected": false
     },
     {
       "id": "no-plan", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"run": "now","start": "x","end": "x","plan": null,"passed": ["setup","recover"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","recover"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": null,"passed": ["setup","recover"]}},
       "expected": false
     },
     {
       "id": "empty-roster", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": [],"report": {"run": "now","start": "x","end": "x","plan": 0,"passed": []}},
+      "input": {"run": "now","checkout": "x","expected": [],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": 0,"passed": []}},
       "expected": false
     },
     {
       "id": "repeated-name", "rule": "S22",
-      "input": {"run": "now","checkout": "x","expected": ["setup","setup"],"report": {"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","setup"]}},
+      "input": {"run": "now","checkout": "x","expected": ["setup","setup"],"report": {"suite": "UST release controls","roots": 1,"run": "now","start": "x","end": "x","plan": 2,"passed": ["setup","setup"]}},
+      "expected": false
+    },
+    {
+      "id": "unconfirmed-suite", "rule": "S22",
+      "input": {"run":"now","checkout":"x","expected":["setup","recover"],"report":{"run":"now","start":"x","end":"x","plan":2,"passed":["setup","recover"]}},
       "expected": false
     },
     {
@@ -1291,7 +1296,183 @@
       "id": "only-success-lines", "rule": "S24",
       "input": {"expected":["one","two"],"tap":"ok 1 - one\nok 2 - two"},
       "expected": []
+    },
+    {
+      "id": "suite-position", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"# Subtest: UST release controls\n    not ok 2 - two\nnot ok 1 - UST release controls\n"},
+      "expected": [2]
+    },
+    {
+      "id": "suite-outer-only", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"# Subtest: UST release controls\nnot ok 1 - one\n"},
+      "expected": []
+    },
+    {
+      "id": "suite-deeper-output", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"# Subtest: UST release controls\n        not ok 2 - two\n"},
+      "expected": []
+    },
+    {
+      "id": "suite-wrong-position", "rule": "S24",
+      "input": {"expected":["one","two"],"tap":"# Subtest: UST release controls\n    not ok 2 - one\n"},
+      "expected": []
+    },
+    {
+      "id": "complete-pair", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a","b"],"suite":"UST release controls","roots":1}},
+      "expected": true
+    },
+    {
+      "id": "absent-plan", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"passed":["a","b"],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "only-file", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":1,"passed":["file.mjs"],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "unfinished-case", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a"],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "unscheduled-pass", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":3,"passed":["a","b","c"],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "reordered-pair", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["b","a"],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "repeated-pass", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a","a"],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "duplicate-plan-name", "rule": "S25",
+      "input": {"expected":["a","a"],"report":{"plan":2,"passed":["a","a"],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "empty-required-plan", "rule": "S25",
+      "input": {"expected":[],"report":{"plan":0,"passed":[],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "missing-completion", "rule": "S25",
+      "input": {"expected":["a"],"report":null},
+      "expected": false
+    },
+    {
+      "id": "blank-required-name", "rule": "S25",
+      "input": {"expected":[" "],"report":{"plan":1,"passed":[" "],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "textual-count", "rule": "S25",
+      "input": {"expected":["a"],"report":{"plan":"1","passed":["a"],"suite":"UST release controls","roots":1}},
+      "expected": false
+    },
+    {
+      "id": "passes-without-suite", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a","b"],"roots":1}},
+      "expected": false
+    },
+    {
+      "id": "other-suite", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a","b"],"roots":1,"suite":"another"}},
+      "expected": false
+    },
+    {
+      "id": "no-root-plan", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a","b"],"suite":"UST release controls"}},
+      "expected": false
+    },
+    {
+      "id": "empty-root-plan", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a","b"],"roots":0,"suite":"UST release controls"}},
+      "expected": false
+    },
+    {
+      "id": "extra-root", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a","b"],"roots":2,"suite":"UST release controls"}},
+      "expected": false
+    },
+    {
+      "id": "textual-root", "rule": "S25",
+      "input": {"expected":["a","b"],"report":{"plan":2,"passed":["a","b"],"roots":"1","suite":"UST release controls"}},
+      "expected": false
+    },
+    {
+      "id": "scheduled-import", "rule": "S26",
+      "input": {"commands":["true","node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"// suite\r\n\nimport './checks.test.mjs';"},
+      "expected": true
+    },
+    {
+      "id": "no-step", "rule": "S26",
+      "input": {"commands":[],"entry":"import './checks.test.mjs';"},
+      "expected": false
+    },
+    {
+      "id": "two-steps", "rule": "S26",
+      "input": {"commands":["node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs","node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"import './checks.test.mjs';"},
+      "expected": false
+    },
+    {
+      "id": "raw-command", "rule": "S26",
+      "input": {"commands":["node --test tools/release-checks/checks.test.mjs"],"entry":"import './checks.test.mjs';"},
+      "expected": false
+    },
+    {
+      "id": "diagnostic-command", "rule": "S26",
+      "input": {"commands":["node --test --test-name-pattern=only --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"import './checks.test.mjs';"},
+      "expected": false
+    },
+    {
+      "id": "commented-import", "rule": "S26",
+      "input": {"commands":["node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"/*\nimport './checks.test.mjs';\n*/"},
+      "expected": false
+    },
+    {
+      "id": "only-comment", "rule": "S26",
+      "input": {"commands":["node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"// import './checks.test.mjs';"},
+      "expected": false
+    },
+    {
+      "id": "quoted-import", "rule": "S26",
+      "input": {"commands":["node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"\"import './checks.test.mjs';\""},
+      "expected": false
+    },
+    {
+      "id": "dynamic-import", "rule": "S26",
+      "input": {"commands":["node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"await import('./checks.test.mjs');"},
+      "expected": false
+    },
+    {
+      "id": "neighbouring-file", "rule": "S26",
+      "input": {"commands":["node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"import './attempts.test.mjs';"},
+      "expected": false
+    },
+    {
+      "id": "other-statement", "rule": "S26",
+      "input": {"commands":["node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"process.exit(0);\nimport './checks.test.mjs';"},
+      "expected": false
+    },
+    {
+      "id": "line-separator", "rule": "S26",
+      "input": {"commands":["node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs"],"entry":"// before\u2028/*\nimport './checks.test.mjs';\n*/"},
+      "expected": false
     }
+  ],
+  "fileCases": [
+    { "finish": "settled", "expectedExit": 0 },
+    { "finish": "explicit-zero", "expectedExit": 1 },
+    { "finish": "nonzero", "expectedExit": 1 },
+    { "finish": "failed-hook", "expectedExit": 1 }
   ],
   "verdictCases": [
     ["self-asserted", "unproven", "LIGHT"],

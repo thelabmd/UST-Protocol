@@ -1,25 +1,55 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fileURLToPath } from 'node:url';
 import { snapshot } from './candidate-tree.mjs';
+import { releaseSuite } from './policy.mjs';
 
-// Node 20 and 22 differ in their summaries of an empty test file. Count
-// only terminal, top-level successes and require a matching native plan.
-export async function collect(events) {
+const scenario = fileURLToPath(new URL('./scenario.mjs', import.meta.url));
+const entry = fileURLToPath(new URL('./suite.mjs', import.meta.url));
+
+// S25. Native case passes, the inner plan, the suite pass and the outer
+// plan arrive in that order. A successful summary cannot erase a failure.
+// Keep consuming events on error so the ordinary TAP report is complete.
+export function terminalResults() {
   const passed = [];
-  let plan, error = false;
-  for await (const { type, data } of events) {
-    if (type === 'test:plan') {
-      if (plan !== undefined || data.nesting !== 0) error = true;
-      plan = data.count;
+  let phase = 'cases', plan, suite, roots, error = false;
+  function record({ type, data }) {
+    if (type === 'test:fail' || (type === 'test:summary' && data?.success !== true)) error = true;
+    if (type !== 'test:plan' && type !== 'test:pass') return;
+    if (!data || 'skip' in data || 'todo' in data) {
+      error = true;
+      return;
     }
-    if (type === 'test:fail' || (type === 'test:summary' && !data.success)) error = true;
-    if (type !== 'test:pass') continue;
-    if (data.nesting !== 0 || 'skip' in data || 'todo' in data || !data.file) error = true;
-    else passed.push(data.name);
+    if (type === 'test:plan') {
+      if (phase === 'cases' && data.nesting === 1 && data.file === entry &&
+          passed.length > 0 && data.count === passed.length) {
+        plan = data.count;
+        phase = 'suite';
+      } else if (phase === 'root' && data.nesting === 0 && data.count === 1) {
+        roots = data.count;
+        phase = 'done';
+      } else error = true;
+      return;
+    }
+    if (phase === 'cases' && data.nesting === 1 && data.file === scenario &&
+        data.testNumber === passed.length + 1 && data.details?.type !== 'suite') {
+      passed.push(data.name);
+    } else if (phase === 'suite' && data.nesting === 0 && data.file === entry &&
+        data.testNumber === 1 && data.details?.type === 'suite' && data.name === releaseSuite) {
+      suite = data.name;
+      phase = 'root';
+    } else error = true;
   }
-  if (error || !Number.isSafeInteger(plan) || plan < 1 || plan !== passed.length)
-    throw new Error('Unsuccessful or incomplete release tests');
-  return { passed, plan };
+  function finish() {
+    if (error || phase !== 'done') throw new Error('Unsuccessful or incomplete release tests');
+    return { passed, plan, suite, roots };
+  }
+  return { record, finish };
+}
+
+export async function collect(events) {
+  const results = terminalResults();
+  for await (const event of events) results.record(event);
+  return results.finish();
 }
 
 export default async function* observe(events) {

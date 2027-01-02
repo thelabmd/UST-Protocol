@@ -2708,6 +2708,14 @@
       "code": "tools/release-checks/policy.mjs :: reportedPositions",
       "vector": "tools/release-checks/vectors.json :: same-name-wrong-position",
       "test": "tools/release-checks/checks.test.mjs :: A refusal can point to an exact name and position in the reviewed plan. Both local schedules refuse the same failing case, including when a diagnostic is unavailable."
+    },
+    {
+      "round": 296,
+      "math": "tools/release-checks/MODEL.md :: M25. Did the required tests finish?",
+      "spec": "tools/release-checks/SPEC.md :: S25. Did the required tests finish?",
+      "code": "tools/release-checks/policy.mjs :: completedPlan",
+      "vector": "tools/release-checks/vectors.json :: passes-without-suite",
+      "test": "tools/release-checks/checks.test.mjs :: Require completion of callbacks, the suite and its file. Reject an unfinished case, a bare name, an iterator, missing suite evidence and an early exit even after the case passes. Preserve failure positions in both schedules. M26 and S26 resolve the original test file through the workflow entry and reject a comment in place of its import."
     }
   ],
   "first_accounted_round": 76,

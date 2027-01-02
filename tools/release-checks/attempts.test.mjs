@@ -2,7 +2,7 @@
 // The command, package order and step names come from the release workflow.
 // The registry and Actions history survive a restart. The runner filesystem
 // does not. No test can fall through to the system npm, git or GitHub.
-import { test } from 'node:test';
+import { runDirect, test } from './scenario.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -829,3 +829,5 @@ test('every pending subset survives a cut at each position in release order', ()
     }
   }
 });
+
+runDirect(import.meta.url, () => JSON.parse(read('cases.json')).attempts);

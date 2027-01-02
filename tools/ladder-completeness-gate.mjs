@@ -17,6 +17,7 @@
 // Same discipline already used for excluded members elsewhere: the boundary is visible rather than absent.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { releaseRoute } from './release-checks/policy.mjs';
 
 const U = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const CI_YML = (() => { try { return U('.github/workflows/ci.yml'); } catch { return ''; } })();
@@ -59,6 +60,20 @@ const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 // resolves within its contract. Unqualified references belong to the protocol.
 const PROFILE = 'packages/diarium/';
 const RELEASE = 'tools/release-checks/';
+// Preserve the original test target when CI reaches it through the
+// independent entry. A filename in prose or in a nearby step is insufficient.
+const releaseCommands = CI_YML.split('\n').flatMap(line => {
+  const match = /^\s*(?:-\s*)?run:\s*(.+?)\s*$/.exec(line);
+  return match ? [match[1]] : [];
+});
+const entry = U(RELEASE + 'suite.mjs');
+const scheduled = releaseRoute({ commands: releaseCommands, entry });
+const releaseTest = f => f === RELEASE + 'checks.test.mjs' && scheduled &&
+  [f, RELEASE + 'required.mjs', RELEASE + 'suite.mjs'].every(path => U(path).trim().length > 0);
+check(!releaseRoute({ commands: releaseCommands, entry: '/*\n' + entry + '\n*/' }),
+  'a comment containing the entry cannot establish that the suite runs');
+check(!releaseRoute({ commands: [], entry }),
+  'the release test needs a workflow step');
 // Only these two local profiles provide a model, specification, fixed answers and a CI test.
 const profileFor = (v) => [PROFILE, RELEASE].find((base) => typeof v === 'string' && v.startsWith(base));
 const heading = (v, file, kind) => {
@@ -91,8 +106,7 @@ const oneApplicationRule = ({ math, spec, code, vector, test }) => {
   const base = profileFor(vector);
   if (extra !== undefined || !/^[a-zA-Z]\w*$/.test(name ?? '')) return false;
   if (base === RELEASE) {
-    if (file !== RELEASE + 'policy.mjs' || test.split(' :: ')[0] !== RELEASE + 'checks.test.mjs'
-      || !/^\s*run:\s*node --test tools\/release-checks\/checks\.test\.mjs\s*$/m.test(CI_YML)) return false;
+    if (file !== RELEASE + 'policy.mjs' || !releaseTest(test.split(' :: ')[0])) return false;
   } else if (!/^packages\/diarium\/bin\/(?:entry|diarium)\.mjs$/.test(file)
     || test.split(' :: ')[0] !== PROFILE + 'test/profile.test.mjs') return false;
   const row = U(base + 'SPEC.md').split('\n').find((s) => s.startsWith('| [M' + n + ']'));
@@ -130,6 +144,7 @@ const RESOLVES = {
     // an exclusion, which is precisely how a gate goes unrecorded.
     if (!/^(tools|packages)\/[\w./-]+\.mjs$/.test(f)) return false;
     try { U(f); } catch { return false; }
+    if (f === RELEASE + 'checks.test.mjs') return releaseTest(f);
     if (diariumTest(f)) return true;
     // CI may invoke a gate DIRECTLY or through an npm script, and both are "CI actually runs it" — the property this
     // rule is about. Reading only the workflow text rejected `tools/ceremony-selfcheck-gate.mjs` because the step is

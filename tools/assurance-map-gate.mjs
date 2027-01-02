@@ -134,9 +134,19 @@ const ROSTER = /^(?:const|export const) [A-Z][A-Z_0-9]{2,}\s*=\s*(?:\[|new Set\(
 const CANFAIL = /must be able to fail|able to FAIL|negative control|\bCONTROL\b|gone blind|vacuou|check\(!/i;
 
 
+// An ordinary test command can accept an unfinished case. Independently
+// require the full command and grade both programs that decide its result.
+const releaseSuite = 'tools/release-checks/suite.mjs';
+const required = 'node --test --test-reporter=./tools/release-checks/required.mjs ' + releaseSuite;
+const releaseSteps = steps.filter(st => st.run?.includes(releaseSuite));
+check(releaseSteps.length === 1 && releaseSteps[0].run === required,
+  'the release suite needs its required reporter exactly once');
+
 const graded = [];
 for (const st of steps) {
-  const files = [...new Set([...expand(st.run).matchAll(/node (?:--test )?([\w./*-]+\.mjs)/g)].flatMap((m) => glob(m[1])))];
+  const entries = expand(st.run).matchAll(/node (?:--test (?:--test-reporter=\.\/([\w./-]+\.mjs) )?)?([\w./*-]+\.mjs)/g);
+  const files = [...new Set([...entries].flatMap(([, reporter, file]) =>
+    reporter ? [reporter, ...glob(file)] : glob(file)))];
   if (!files.length) {
     const key = Object.keys(NO_FILE).find((k) => st.name.startsWith(k));
     check(!!key, `step "${st.name.slice(0, 50)}" runs no file of ours and has no entry in NO_FILE — a step nobody graded is a step nobody checked`);

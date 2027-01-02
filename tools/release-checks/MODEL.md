@@ -339,7 +339,8 @@ observed checkouts still match. An observation of `T` is usable only if
     invocation = r
     starting checkout = finishing checkout = x
     successful cases = E in order
-    planned count = length(E)
+    planned case count = length(E)
+    observed completion of the one enclosing suite (M25)
 
 and the command completes normally with no failures, skips or unfinished
 work. A repeated name in place of a missing one preserves the count. A stale
@@ -423,8 +424,80 @@ Let `E` be the reviewed sequence from M22. After a refusal, a diagnostic
 line may suggest a position `i` only if its number is in range and its
 entire label equals `E[i]`. Positions start at one. Without a matching
 observation the location is unknown. A process can exit before naming a
-test, and a partial stream may omit further failures.
+test, and a partial stream may omit further failures. A suite failure is
+separate from a case failure. Its position in the root plan cannot identify
+a case in the enclosed plan.
 
 The decision precedes this comparison. With or without a matching line,
 the result stays refused. A text stream cannot establish completeness,
 correctness, or permission to continue.
+
+## M25. Did the required tests finish?
+
+In [#193](https://github.com/thelabmd/UST-Protocol/issues/193), replacing
+one of 279 tests with a TODO under its original name left the command
+successful on both supported Node versions. The runner reported 278
+passes and one TODO. An empty file also exited successfully. It removed
+the hook that was meant to notice missing cases.
+
+An external count and an exact list of names still admitted a bare test
+name with no body. We then checked body entry and completion in a final
+hook. Two more controls refuted that design on Node 20 and 22.
+
+- Calling a generator returned an iterator. Its first assertion never ran.
+  The runner reported a pass.
+- A reduced file registered three names directly and left the last one
+  without a function. After all three results had arrived, an earlier hook
+  exited with status zero. The hook checking the bodies never reported.
+  The external observer saw three passes out of three.
+
+Let `E` be the nonempty, ordered sequence of distinct cases in M22.
+Let `B` record entry into each registered callback, `R` its successful
+return or fulfillment, `H` completion observed by the per-case hook
+and `P` the runner's terminal passes from that registration site.
+Require all of the following together.
+
+    B = R = H = P = E
+    one plan of |E| cases inside one required suite
+    the suite itself passes after its final checks
+    one root plan containing only that suite
+    normal completion without a failure, cancellation, skip or TODO
+
+A case may finish without a value, synchronously or through a native
+promise. An iterator or a collection of promises supplies no evidence
+that the deferred work finished. Returning any other value lies outside
+this contract. The tests and their final checks belong to the same suite.
+The last case can pass while a final check still fails. In a reduced
+run on Node 22 the suite failed but the process exited with status zero
+and its summary indicated success. A summary cannot overrule that failure.
+
+One further control exited from a file hook after the suite had passed.
+Both plans still matched on both Node versions. Require the file's final
+hook and subsequent normal event-loop drain as well. If a zero exit
+preempts either observation, it is not evidence of ordinary completion.
+
+The runner independently checks both plans and the suite outcome against
+the reviewed entry and the case sequence. The suite adds no case to
+`E`. A focused diagnostic supplies no admission evidence. M22 also
+binds a result crossing between copies to its invocation and checkout.
+
+This establishes completion under the reviewed runner and its hooks.
+An empty function can return successfully. Unreturned background work
+can escape observation. Whether an assertion detects a particular defect
+requires a separate control.
+
+## M26. Which test does the workflow reach?
+
+The references for rounds 284 through 295 name `checks.test.mjs`.
+They stopped resolving when M25 introduced an entry point between
+the workflow and the file. Keeping the old references preserves the
+question that each round asked. Does the workflow still load this test?
+
+A reference resolves through the new entry only when there is one
+reviewed test command and that entry directly imports the referenced
+file. A mention in a comment or a string is compatible with a program
+that never loads the file. A conditional import can be skipped.
+
+Use the first statement of the entry as the witness. Restrict it to
+one static import of the exact relative path. A static edge establishes
+what the program loads. Only M25 can establish how the cases finished.

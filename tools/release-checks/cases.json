@@ -81,6 +81,7 @@
     "the package reader sees a working link before the example prints any tiers",
     "an early test run cannot move live evidence or omit a gate",
     "only native terminal successes count towards the release plan",
+    "the workflow entry requires test bodies and terminal successes outside the suite",
     "the observed candidate and the reviewed list must both match",
     "ordinary overlap cannot be combined with release or recovery",
     "an offline copy refuses installations that require build steps",

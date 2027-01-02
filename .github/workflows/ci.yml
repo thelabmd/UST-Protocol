@@ -205,7 +205,7 @@ jobs:
       - name: lockfile record (the lock's account of our OWN packages matches the manifests)
         run: node tools/lockfile-record-gate.mjs
       - name: npm release controls (registry evidence, coverage, history and recovery)
-        run: node --test tools/release-checks/checks.test.mjs
+        run: node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs
       - name: npm-drift gate (a published version is immutable)
         run: node tools/npm-drift-check.mjs
       - name: CHANGELOG rev-ladder gate (a checker rev bump records itself)

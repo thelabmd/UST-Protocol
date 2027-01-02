@@ -340,15 +340,42 @@ export function failedObservation({ trace }) {
     isDeepStrictEqual(trace, ['missing', 'unavailable']) ? 'unavailable' : 'conflict';
 }
 
-// S22. A count cannot distinguish two different executions of the same size.
+// S25. The ordinary reporter and the optional join require the same
+// completed plan. Neither a count nor a process exit establishes it.
+export const releaseSuite = 'UST release controls';
+export function completedPlan({ expected, report }) {
+  if (report?.suite !== releaseSuite || report.roots !== 1) return false;
+  if (!Array.isArray(expected) || !expected.length ||
+      new Set(expected).size !== expected.length ||
+      report?.plan !== expected.length || !Array.isArray(report.passed) ||
+      report.passed.length !== expected.length) return false;
+  for (const [i, name] of expected.entries()) {
+    if (typeof name !== 'string' || !name.trim() || report.passed[i] !== name) return false;
+  }
+  return true;
+}
+
+export const releaseTestCommand =
+  'node --test --test-reporter=./tools/release-checks/required.mjs tools/release-checks/suite.mjs';
+
+// S26. Recognize one reviewed route, never an arbitrary mention of the
+// test file. Its static import must precede any other statement.
+export function releaseRoute({ commands, entry }) {
+  if (!Array.isArray(commands) || !commands.every(s => typeof s === 'string') ||
+      typeof entry !== 'string') return false;
+  const calls = commands.filter(cmd => cmd.includes('tools/release-checks/'));
+  if (calls.length !== 1 || calls[0] !== releaseTestCommand) return false;
+  const first = entry.split(/[\r\n\u2028\u2029]/).map(s => s.trim())
+    .find(s => s && !s.startsWith('//'));
+  return first === "import './checks.test.mjs';";
+}
+
+// S22. The join also binds the result to this invocation and checkout.
 export function completeRun({ run, checkout, expected, report }) {
   const text = s => typeof s === 'string' && s.trim().length > 0;
-  if (!text(run) || !text(checkout) || !Array.isArray(expected) || !expected.length ||
-      !expected.every(text) || new Set(expected).size !== expected.length) return false;
-  return report?.run === run && report.start === checkout && report.end === checkout &&
-    report.plan === expected.length && Array.isArray(report.passed) &&
-    report.passed.length === expected.length &&
-    expected.every((name, i) => report.passed[i] === name);
+  return text(run) && text(checkout) && report?.run === run &&
+    report.start === checkout && report.end === checkout &&
+    completedPlan({ expected, report });
 }
 
 // S23. The exit status confirms an outcome. It cannot identify a failed check.
@@ -374,7 +401,9 @@ export function reportedPositions({ expected, tap }) {
       !expected.every(name => typeof name === 'string' && name.trim()) ||
       new Set(expected).size !== expected.length) return [];
   const found = new Set();
-  for (const [, number, label] of tap.matchAll(/^not ok ([1-9]\d*) - (.+)$/gm)) {
+  const grouped = tap.split(/\r?\n/).includes('# Subtest: ' + releaseSuite);
+  const failure = grouped ? /^    not ok ([1-9]\d*) - (.+)$/gm : /^not ok ([1-9]\d*) - (.+)$/gm;
+  for (const [, number, label] of tap.matchAll(failure)) {
     const n = Number(number);
     if (n <= expected.length && expected[n - 1] === label) found.add(n);
     if (found.size === 5) break;

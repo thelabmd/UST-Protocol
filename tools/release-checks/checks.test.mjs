@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // @assurance 3 canfail:yes — fixed observations and negative controls, independent of the live registry
-import { after, afterEach, test } from 'node:test';
+import { runDirect, test } from './scenario.mjs';
 import { fileURLToPath } from 'node:url';
 import { checkInstall, installedInputs } from './candidate-tree.mjs';
 import { collect } from './results.mjs';
@@ -17,30 +17,18 @@ import { listTools } from '../../packages/ust-mcp/index.mjs';
 import { publication, compareSurface, versionRecorded, canResume, versionOrder, deliveryRecord, deliveryState,
   siblingRangeDrift, publishAction, reviewCommand, readerSelector, exampleResult, submittedArtwork,
   verdictCoverage, guideAtEntry, commonEvidence, submissionAction, submissionSteps,
-  releaseScope, retainedEvidence, payloadMatches, failedObservation, completeRun, observedFailures, reportedPositions } from './policy.mjs';
-
-// The ordinary CI command has no custom reporter. Check its actual order
-// against the same reviewed inputs, including tests from attempts.test.mjs.
-// A deliberate --test-name-pattern diagnostic must select a nonempty subset.
-const executed = [];
-afterEach(t => { executed.push(t.name); });
-after(() => {
-  const planned = inventory(fileURLToPath(new URL('../../', import.meta.url)));
-  const focused = process.execArgv.some(arg => /^--test-name-pattern(?:=|$)/.test(arg));
-  assert.ok(executed.length, 'Empty release test selection');
-  assert.deepEqual(executed, focused ? planned.filter(n => executed.includes(n)) : planned,
-    'Release tests differ from cases.json and the evidence table');
-});
+  releaseScope, retainedEvidence, payloadMatches, failedObservation, completeRun, observedFailures, reportedPositions,
+  completedPlan, releaseTestCommand, releaseRoute } from './policy.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
-const { vectors, verdictCases } = JSON.parse(read('vectors.json'));
+const { vectors, verdictCases, fileCases } = JSON.parse(read('vectors.json'));
 const rules = {
   S1: publication, S2: compareSurface, S3: versionRecorded, S4: canResume,
   S5: deliveryRecord, S6: deliveryState, S7: siblingRangeDrift, S8: publishAction, S9: reviewCommand,
   S10: readerSelector, S11: exampleResult, S12: submittedArtwork,
   S13: verdictCoverage, S14: guideAtEntry, S15: commonEvidence,
   S16: submissionAction, S17: submissionSteps, S18: releaseScope, S19: retainedEvidence, S20: payloadMatches,
-  S21: failedObservation, S22: completeRun, S23: observedFailures, S24: reportedPositions,
+  S21: failedObservation, S22: completeRun, S23: observedFailures, S24: reportedPositions, S25: completedPlan, S26: releaseRoute,
 };
 
 for (const { id, rule, input, expected } of vectors) {
@@ -864,7 +852,16 @@ test('the package reader sees a working link before the example prints any tiers
 });
 
 test('an early test run cannot move live evidence or omit a gate', () => {
-  const tests = 'node --test tools/release-checks/checks.test.mjs';
+  const tests = releaseTestCommand;
+  const workflow = read('../../.github/workflows/ci.yml');
+  const actual = [...workflow.matchAll(/^\s*(?:-\s*)?run:\s*(.+?)\s*$/gm)].map(m => m[1]);
+  assert.equal(actual[boundary(actual)], tests);
+  const entry = read('suite.mjs');
+  assert.ok(releaseRoute({ commands: actual, entry }));
+  assert.ok(!releaseRoute({ commands: actual, entry: entry.replace("import './checks.test.mjs';", '') }));
+  assert.ok(!releaseRoute({ commands: actual.filter(cmd => cmd !== tests), entry }));
+  assert.throws(() => boundary(actual.map(cmd => cmd === tests
+    ? 'node --test tools/release-checks/checks.test.mjs' : cmd)), /Expected one/);
   const drift = 'node tools/npm-drift-check.mjs', truth = 'npm run test:version-truth';
   const order = ['first', tests, drift, 'next', truth];
   assert.equal(boundary(order), 1);
@@ -877,20 +874,111 @@ test('an early test run cannot move live evidence or omit a gate', () => {
 });
 
 test('only native terminal successes count towards the release plan', async () => {
-  const data = { file: 'case.mjs', name: 'one', nesting: 0 };
-  const pass = { type: 'test:pass', data };
-  const plan = { type: 'test:plan', data: { count: 1, nesting: 0 } };
-  assert.deepEqual(await collect([pass, plan]), { passed: ['one'], plan: 1 });
-  for (const change of [{ skip: true }, { todo: '' }, { nesting: 1 }, { file: undefined }])
-    await assert.rejects(collect([{ type: pass.type, data: { ...data, ...change } }, plan]), /incomplete/);
-  for (const events of [[pass], [plan], [pass, plan, plan], [pass, { type: 'test:fail' }, plan],
-    [{ type: 'test:stdout', data: { message: 'ok 1 - one' } }, plan]])
-    await assert.rejects(collect(events), /incomplete/);
+  const entry = fileURLToPath(new URL('suite.mjs', import.meta.url));
+  const file = fileURLToPath(new URL('scenario.mjs', import.meta.url));
+  const name = 'UST release controls';
+  const pass = { type: 'test:pass', data: { file, name: 'one', nesting: 1, testNumber: 1 } };
+  const plan = { type: 'test:plan', data: { file: entry, nesting: 1, count: 1 } };
+  const suite = { type: 'test:pass',
+    data: { file: entry, name, nesting: 0, testNumber: 1, details: { type: 'suite' } } };
+  const root = { type: 'test:plan', data: { count: 1, nesting: 0 } };
+  const success = { type: 'test:summary', data: { success: true } };
+  const full = [pass, plan, suite, root];
+  assert.deepEqual(await collect(full), { passed: ['one'], plan: 1, suite: name, roots: 1 });
+  assert.deepEqual(await collect([pass, plan, suite, success, root, success]), await collect(full));
+  const refuse = events => assert.rejects(collect(events), /incomplete/);
+  const alter = (event, change) => ({ ...event, data: { ...event.data, ...change } });
+  for (const event of full) {
+    await refuse(full.filter(item => item !== event));
+    await refuse(full.flatMap(item => item === event ? [item, item] : [item]));
+  }
+  for (const change of [{ skip: true }, { todo: '' }, { nesting: 2 }, { nesting: 0 }, { file: undefined },
+    { file: entry }, { testNumber: 2 }, { details: { type: 'suite' } }])
+    await refuse([alter(pass, change), plan, suite, root]);
+  for (const change of [{ skip: '' }, { todo: true }, { name: 'another' }, { nesting: 1 },
+    { file }, { testNumber: 2 }, { details: {} }])
+    await refuse([pass, plan, alter(suite, change), root]);
+  for (const change of [{ count: 0 }, { count: '1' }, { count: 2 }, { nesting: 0 }, { file }])
+    await refuse([pass, alter(plan, change), suite, root]);
+  for (const change of [{ count: 0 }, { count: '1' }, { count: 2 }, { nesting: 1 }])
+    await refuse([pass, plan, suite, alter(root, change)]);
+  for (const events of [[pass, root], [pass, suite, plan, root], [pass, plan, root, suite],
+    [pass, plan, { type: 'test:fail' }, success, root, success],
+    [pass, { type: 'test:stdout', data: { message: 'ok 1 - ' + name } }, root],
+    [pass, plan, { type: 'test:diagnostic', data: { message: name } }, root],
+    [...full, { type: 'test:fail' }], [...full, { type: 'test:summary', data: { success: false } }]])
+    await refuse(events);
+});
+
+test('the workflow entry requires test bodies and terminal successes outside the suite', t => {
+  const root = mkdtempSync(join(tmpdir(), 'release-plan-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const dir = join(root, 'tools/release-checks');
+  mkdirSync(dir, { recursive: true });
+  for (const name of ['candidate-tree', 'overlap', 'policy', 'required', 'results', 'scenario', 'suite'])
+    writeFileSync(join(dir, name + '.mjs'), read(name + '.mjs'));
+  writeFileSync(join(dir, 'SPEC.md'), '| [M1](model) | S1 | rule | `example` |');
+  writeFileSync(join(dir, 'cases.json'), '{"attempts":["first"],"checks":["second"]}');
+  const prefix = "import { test } from './scenario.mjs'; test('first', () => {}); test('S1 example', () => {});";
+  const run = (source, status) => {
+    writeFileSync(join(dir, 'checks.test.mjs'), source);
+    const child = spawnSync(process.execPath, releaseTestCommand.split(' ').slice(1), {
+      cwd: root, encoding: 'utf8', env: { HOME: root, TMPDIR: root }, timeout: 30_000,
+    });
+    assert.ifError(child.error);
+    assert.equal(child.signal, null);
+    assert.equal(child.status, status, child.stdout + child.stderr);
+    return child.stdout;
+  };
+  assert.match(run(prefix + "test('second', () => {});", 0), /^    ok 3 - second/m);
+  run(prefix + "test('second', async () => { await Promise.resolve(); });", 0);
+  run('', 1);
+  run("process.exit(0);", 1);
+  const native = prefix.replace('./scenario.mjs', 'node:test');
+  run(native + "test('second');", 1);
+  run(native + "test('second'); import { after } from 'node:test'; " +
+    "after(async () => { await new Promise(r => setTimeout(r, 60)); process.exit(0); });", 1);
+  run(prefix + "test('second', t => t.todo());", 1);
+  run(prefix + "test('second', t => { t.todo(); throw new Error('unfinished'); });", 1);
+  run(prefix + "test('second', t => t.skip());", 1);
+  run(prefix + "test('second', () => process.exit(0));", 1);
+  run(prefix + "test('second', function* () { throw Error('unreached'); });", 1);
+  run(prefix + "test('second', async function* () { throw Error('unreached'); });", 1);
+  run(prefix + "test('second', () => [Promise.resolve()]);", 1);
+  run(prefix + "test('second', async () => false);", 1);
+  run(prefix + "test('second', async () => { await Promise.reject(Error('control')); });", 1);
+  run(prefix + "test('second', (t, done) => done());", 1);
+
+  // A file hook can still stop the worker after every case and the suite
+  // have passed. Vary only the end of the file, including a normal drain.
+  const endings = {
+    settled: 'return;',
+    'explicit-zero': 'process.exit(0);',
+    nonzero: 'process.exitCode = 7;',
+    'failed-hook': "throw Error('control');",
+  };
+  assert.deepEqual(fileCases.map(item => item.finish), Object.keys(endings));
+  for (const { finish, expectedExit } of fileCases) {
+    const tap = run(prefix + "test('second', () => {}); import { after } from 'node:test'; " +
+      'after(async () => { await new Promise(r => setTimeout(r, 60)); ' + endings[finish] + ' });', expectedExit);
+    assert.match(tap, /^    ok 3 - second/m);
+    assert.match(tap, /^ok 1 - UST release controls/m);
+  }
+
+  // The cases finish before the enclosing suite. Interrupt its last check
+  // after delivery of the individual passes. Neither summary nor exit is proof.
+  const source = read('scenario.mjs');
+  const stop = source.replace('after(() => {', 'after(async () => { ' +
+    'await new Promise(r => setTimeout(r, 60)); process.exit(0);');
+  assert.notEqual(stop, source);
+  writeFileSync(join(dir, 'scenario.mjs'), stop);
+  assert.match(run(prefix + "test('second', () => {});", 1), /^    ok 3 - second/m);
 });
 
 test('the observed candidate and the reviewed list must both match', () => {
   const expected = inventory(fileURLToPath(new URL('../../', import.meta.url)));
-  const report = { run: 'fresh', start: 'A', end: 'A', plan: expected.length, passed: expected.slice() };
+  const report = { run: 'fresh', start: 'A', end: 'A', suite: 'UST release controls', roots: 1,
+    plan: expected.length, passed: expected.slice() };
   const input = { run: 'fresh', checkout: 'A', expected, report };
   assert.ok(expected.length > vectors.length);
   assert.ok(completeRun(input));
@@ -953,18 +1041,18 @@ test('the ordinary mirror and the overlap reject the same process-local failure'
   };
   const dir = 'tools/release-checks/', runner = 'tools/run-ci-locally.mjs';
   const controls = dir + 'checks.test.mjs';
-  for (const path of [runner, ...['candidate-tree', 'observations', 'overlap', 'policy', 'registry', 'results'].map(f => dir + f + '.mjs')])
+  for (const path of [runner, ...['candidate-tree', 'observations', 'overlap', 'policy', 'registry', 'required', 'results', 'scenario', 'suite'].map(f => dir + f + '.mjs')])
     put(path, read('../../' + path));
   put('package.json', '{"workspaces":[]}');
   put('package-lock.json', '{"packages":{"":{}}}');
   put('tools/npm-drift-check.mjs', 'process.exit(0);');
   put(dir + 'SPEC.md', '| [M1](model) | S1 | rule | `example` |');
   put(dir + 'cases.json', '{"attempts":["first"],"checks":["second"]}');
-  const commands = [...Array(18).fill('true'), 'node --test ' + controls,
+  const commands = [...Array(18).fill('true'), releaseTestCommand,
     'node tools/npm-drift-check.mjs', 'npm run test:version-truth'];
   put('.github/workflows/ci.yml', commands.map(c => '      - run: ' + c).join('\n'));
-  put(dir + 'attempts.test.mjs', "import { test } from 'node:test'; test('first', () => { globalThis.flag = true; });");
-  const prefix = "import './attempts.test.mjs'; import { test } from 'node:test'; import assert from 'node:assert/strict'; test('S1 example', () => {});";
+  put(dir + 'attempts.test.mjs', "import { test } from './scenario.mjs'; test('first', () => { globalThis.flag = true; });");
+  const prefix = "import './attempts.test.mjs'; import { test } from './scenario.mjs'; import assert from 'node:assert/strict'; test('S1 example', () => {});";
   const run = (args, status, message, override = {}) => {
     const r = spawnSync(process.execPath, [runner, ...args], {
       cwd: root, encoding: 'utf8', timeout: 30_000,
@@ -1102,3 +1190,5 @@ test('the battery requires a complete result from each child and credits only ex
     assert.match(absent.stderr, /registered check is missing from the original suite manifest/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+runDirect(import.meta.url, () => inventory(fileURLToPath(new URL('../../', import.meta.url))));

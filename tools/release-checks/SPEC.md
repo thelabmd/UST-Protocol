@@ -356,12 +356,13 @@ Never accept a report from disk, another invocation or another checkout.
 
 Compare the native terminal events in order with the [reviewed scenario
 names](cases.json) and the vector names in the evidence table below. Require
-one top-level plan. Ordinary full runs also check the observed order against
+one top-level plan for the required suite and one case plan within it (S25).
+Ordinary full runs also check the observed order against
 these names so a missing test cannot silently leave the list out of date.
 A developer's explicit `--test-name-pattern` can select a nonempty subset for
-diagnosis. The overlap command never selects a subset. For its terminal events
-a duplicate, omission, unexpected name, skip, todo, nested
-case, error or abnormal exit fails the run. Check the original candidate and
+diagnosis. Neither acceptance command selects a subset. Under S25, for both schedules
+a duplicate, omission, unexpected name, skip, todo, additional
+nesting, error or abnormal exit fails the run. Check the original candidate and
 both temporary checkouts again before reporting success. These checks cover
 the tracked inputs at the boundaries. They assume an isolated working area
 and cannot detect a change that is made and undone between observations.
@@ -389,8 +390,10 @@ coverage floors and maximum of 55 unreached registered checks.
 
 After the local mirror has refused the release test command, show the
 process outcome when available. For both schedules, use the diagnostic TAP
-stream only to locate top-level `not ok` lines against the reviewed list.
-Require the one-based number and exact name to agree. Ignore nested output,
+stream only to locate failed cases against the reviewed list. In a flat
+report use top-level `not ok` lines. When the exact release suite header is
+present, use only its direct children at four spaces of indentation.
+Require the one-based number and exact name to agree. Ignore deeper output,
 duplicates, mismatches and invalid positions. List up to five positions
 without echoing the diagnostic text. If the inventory is ambiguous or no
 entry matches, say that the position is unavailable.
@@ -398,6 +401,60 @@ entry matches, say that the position is unavailable.
 The positions follow the order in S22. Read the attempt names first,
 then the fixed examples in evidence-table order, then the remaining check
 names. Text has no part in accepting a result or authorizing recovery.
+
+## S25. Did the required tests finish?
+
+In the ordinary workflow run the release [suite](suite.mjs) with the
+[required reporter](required.mjs). The local mirror, dry run, release
+and recovery use the same command. Maintain the independent
+[workflow inventory](../assurance-map-gate.mjs) for both the reporter
+and the suite. A command that bypasses the reporter fails that check.
+
+1. Collect the declarations from the test files. The reviewed entry
+   registers exactly one native suite named `UST release controls`.
+   Within it, [the case runner](scenario.mjs) must match the declarations
+   to the full inventory in order and execute them serially. Reject late
+   registrations, missing functions and callback-style completion.
+2. Require an immediate return of `undefined` or a native promise
+   fulfilled with `undefined`. Record a return only after it succeeds.
+   Before the suite can pass, compare the entered, returned and completed
+   names with the expected sequence. Direct diagnostics may run a nonempty
+   subset under S22. They never supply the workflow result.
+3. Outside the suite require the following native events, in order, while
+   draining the whole stream. Each case must pass at depth one from the
+   case runner, with its one-based ordinal. The suite's inner plan must
+   count those cases. The suite itself must then pass at depth zero as
+   the first and only suite. Both the inner plan and suite pass must come
+   from the reviewed entry. A final root plan must count exactly one.
+   Reject any other pass or plan, any failed event or unsuccessful
+   summary, skipped or unfinished case, or missing completion.
+4. Compare the observed suite name, root count, case plan and ordered
+   passes with the required suite and independent inventory. A zero exit,
+   printed success lines or a summary cannot fill any missing event.
+   The ordinary reporter must preserve TAP for diagnosis. S24 applies
+   after a refusal. S4 grants no exception for the suite.
+5. The entry must reach its final file hook and observe the event loop
+   drain after that hook. Until both happen, turn a zero exit into a
+   failure. Preserve a nonzero exit. The suite can pass before an earlier
+   file hook interrupts the worker. The four `fileCases` in the
+   [vector file](vectors.json) keep every case and the suite successful
+   while changing how the enclosing file finishes.
+
+## S26. Which test does the workflow reach?
+
+The ladder must resolve the existing references to `checks.test.mjs`
+through the reviewed release command. Use the same single-line workflow
+steps as the local mirror. Require exactly one command naming the
+release-checks directory and an exact match to the full reporter and
+suite invocation. Require the test file and both programs to exist.
+
+In the entry module, skip only blank lines and whole line comments
+before the first statement. Recognize all JavaScript line terminators.
+Require that statement to be exactly `import './checks.test.mjs';`.
+Reject a missing edge, a neighbouring file, a string, a block comment
+or a dynamic import. Other ways of loading the tests require a new
+review. The assurance map separately checks the actual command and
+grades the two programs it invokes.
 
 ## Evidence
 
@@ -424,9 +481,11 @@ names. Text has no part in accepting a result or authorizing recovery.
 | [M19](MODEL.md#m19-what-survives-a-stopped-runner) | S19 | `retainedEvidence` | `pending-before-stop`, `observed-before-stop`, `unrecorded-preflight`, `read-failed-safely`, `read-failure-unconfirmed`, `checked-before-cancellation`, `read-cancelled`, `reply-lost`, `confirmed-submission`, `send-without-check`, `no-live-preflight`, `unrecognised-state` |
 | [M20](MODEL.md#m20-which-bytes-can-be-sent) | S20 | `payloadMatches` | `checked-archive`, `other-tarball`, `changed-entry`, `missing-entry`, `no-manifest`, `outside-tarball` |
 | [M21](MODEL.md#m21-what-survives-a-failed-lookup) | S21 | `failedObservation` | `exact-unavailable`, `catalogue-unavailable`, `exact-before-outage`, `tag-without-entry`, `rejected-exact`, `unreported-read`, `unfinished-read`, `unexpected-third-answer` |
-| [M22](MODEL.md#m22-what-may-run-early) | S22 | `completeRun` | `one-execution`, `missing-case`, `equal-count`, `changed-order`, `extra-case`, `wrong-plan`, `earlier-run`, `other-revision`, `dirty-output`, `no-plan`, `empty-roster`, `repeated-name` |
+| [M22](MODEL.md#m22-what-may-run-early) | S22 | `completeRun` | `one-execution`, `missing-case`, `equal-count`, `changed-order`, `extra-case`, `wrong-plan`, `earlier-run`, `other-revision`, `dirty-output`, `no-plan`, `empty-roster`, `repeated-name`, `unconfirmed-suite` |
 | [M23](MODEL.md#m23-what-did-a-failing-process-establish) | S23 | `observedFailures` | `named-failures`, `clean-observation`, `limited-display`, `lost-tail`, `no-observation`, `two-observations`, `wrong-suite`, `foreign-suite`, `wrong-exit`, `failure-without-names`, `no-termination`, `wrong-total`, `empty-observation`, `empty-label`, `negative-evidence`, `partial-display`, `nonintegral-observation` |
-| [M24](MODEL.md#m24-where-did-the-test-command-fail) | S24 | `reportedPositions` | `first-position`, `same-name-wrong-position`, `unknown-position`, `prefix-label`, `prefixed-diagnostic`, `duplicate-label`, `no-output`, `malformed-position`, `repeated-diagnostic`, `unknown-inventory`, `bounded-diagnostic`, `only-success-lines` |
+| [M24](MODEL.md#m24-where-did-the-test-command-fail) | S24 | `reportedPositions` | `first-position`, `same-name-wrong-position`, `unknown-position`, `prefix-label`, `prefixed-diagnostic`, `duplicate-label`, `no-output`, `malformed-position`, `repeated-diagnostic`, `unknown-inventory`, `bounded-diagnostic`, `only-success-lines`, `suite-position`, `suite-outer-only`, `suite-deeper-output`, `suite-wrong-position` |
+| [M25](MODEL.md#m25-did-the-required-tests-finish) | S25 | `completedPlan` | `complete-pair`, `absent-plan`, `only-file`, `unfinished-case`, `unscheduled-pass`, `reordered-pair`, `repeated-pass`, `duplicate-plan-name`, `empty-required-plan`, `missing-completion`, `blank-required-name`, `textual-count`, `passes-without-suite`, `other-suite`, `no-root-plan`, `empty-root-plan`, `extra-root`, `textual-root` |
+| [M26](MODEL.md#m26-which-test-does-the-workflow-reach) | S26 | `releaseRoute` | `scheduled-import`, `no-step`, `two-steps`, `raw-command`, `diagnostic-command`, `commented-import`, `only-comment`, `quoted-import`, `dynamic-import`, `neighbouring-file`, `other-statement`, `line-separator` |
 
 [The tests](checks.test.mjs) run the examples in both directions against this table and exercise both
 gate programs with a local substitute for npm. The live CI steps still read the public registry.

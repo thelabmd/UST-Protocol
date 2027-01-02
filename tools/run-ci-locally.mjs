@@ -15,7 +15,7 @@
 // this does not is now impossible without editing this file.
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
-import { canResume } from './release-checks/policy.mjs';
+import { canResume, releaseTestCommand } from './release-checks/policy.mjs';
 import { journal } from './release-checks/observations.mjs';
 
 const YML = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -87,7 +87,7 @@ console.log(`\n  local CI   ${gates.length - failed.length}/${gates.length} step
 for (const f of failed) {
   console.log(`\n  ✗ ${f.s.name}`);
   console.log(`    ${f.s.cmd}`);
-  if (f.s.cmd === 'node --test tools/release-checks/checks.test.mjs') {
+  if (f.s.cmd === releaseTestCommand) {
     try {
       const { failureHint } = await import('./release-checks/overlap.mjs');
       console.log('      ' + failureHint(f));
